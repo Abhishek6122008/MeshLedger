@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,6 +26,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public class IdempotencyService {
 
     private final Map<String, Instant> seen = new ConcurrentHashMap<>();
+    private final Clock clock;
+
+    public IdempotencyService(Clock clock) {
+        this.clock = clock;
+    }
 
     @Value("${upi.mesh.idempotency-ttl-seconds:86400}")
     private long ttlSeconds;
@@ -34,7 +40,7 @@ public class IdempotencyService {
      * someone else already claimed it (i.e. the packet is a duplicate).
      */
     public boolean claim(String packetHash) {
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         Instant prev = seen.putIfAbsent(packetHash, now);
         return prev == null;
     }
@@ -46,7 +52,7 @@ public class IdempotencyService {
     /** Periodically evict entries past their TTL so the map doesn't grow forever. */
     @Scheduled(fixedDelay = 60_000)
     public void evictExpired() {
-        Instant cutoff = Instant.now().minusSeconds(ttlSeconds);
+        Instant cutoff = clock.instant().minusSeconds(ttlSeconds);
         seen.entrySet().removeIf(e -> e.getValue().isBefore(cutoff));
     }
 

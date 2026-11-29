@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 
 /**
@@ -32,6 +33,7 @@ public class SettlementService {
 
     @Autowired private AccountRepository accounts;
     @Autowired private TransactionRepository transactions;
+    @Autowired private Clock clock;
 
     @Value("${upi.mesh.max-payment-amount:10000.00}")
     private BigDecimal maxAmount;
@@ -73,7 +75,7 @@ public class SettlementService {
         tx.setNonce(instruction.getNonce());
         tx.setAmount(amount);
         tx.setSignedAt(Instant.ofEpochMilli(instruction.getSignedAt()));
-        tx.setSettledAt(Instant.now());
+        tx.setSettledAt(clock.instant());
         tx.setBridgeNodeId(bridgeNodeId);
         tx.setHopCount(hopCount);
         tx.setStatus(Transaction.Status.SETTLED);
@@ -109,7 +111,7 @@ public class SettlementService {
         tx.setNonce(instruction.getNonce());
         tx.setAmount(instruction.getAmount());
         tx.setSignedAt(Instant.ofEpochMilli(instruction.getSignedAt()));
-        tx.setSettledAt(Instant.now());
+        tx.setSettledAt(clock.instant());
         tx.setBridgeNodeId(bridgeNodeId);
         tx.setHopCount(hopCount);
         tx.setStatus(Transaction.Status.REJECTED);

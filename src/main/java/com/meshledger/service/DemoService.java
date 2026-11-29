@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.security.MessageDigest;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.UUID;
 
 /**
@@ -28,6 +28,7 @@ public class DemoService {
     private static final Logger log = LoggerFactory.getLogger(DemoService.class);
 
     @Autowired private AccountRepository accounts;
+    @Autowired private Clock clock;
     @Autowired private HybridCryptoService crypto;
     @Autowired private ServerKeyHolder serverKey;
 
@@ -60,7 +61,7 @@ public class DemoService {
                 amount,
                 sha256Hex(pin),
                 UUID.randomUUID().toString(),       // nonce — guarantees uniqueness
-                Instant.now().toEpochMilli()        // signedAt — for freshness check
+                clock.millis()                      // signedAt — for freshness check
         );
 
         String ciphertext = crypto.encrypt(instruction, serverKey.getPublicKey());
@@ -68,7 +69,7 @@ public class DemoService {
         MeshPacket packet = new MeshPacket();
         packet.setPacketId(UUID.randomUUID().toString());
         packet.setTtl(ttl);
-        packet.setCreatedAt(Instant.now().toEpochMilli());
+        packet.setCreatedAt(clock.millis());
         packet.setCiphertext(ciphertext);
         return packet;
     }
