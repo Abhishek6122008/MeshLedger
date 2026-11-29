@@ -16,7 +16,7 @@ import java.time.Instant;
  * Orchestrates the full server-side pipeline for one inbound packet from a
  * bridge node:
  *
- *   1. Hash the ciphertext.
+ *   1. Decode the ciphertext (canonical Base64 only) and hash the bytes.
  *   2. Try to claim that hash via the idempotency cache.
  *      - If already claimed: this is a duplicate. Drop it.
  *   3. Decrypt the ciphertext with the server's private key.
@@ -38,7 +38,14 @@ public class BridgeIngestionService {
 
     public IngestResult ingest(MeshPacket packet, String bridgeNodeId, int hopCount) {
         try {
-            String packetHash = crypto.hashCiphertext(packet.getCiphertext());
+            byte[] sealed;
+            try {
+                sealed = crypto.decodeCanonical(packet.getCiphertext());
+            } catch (IllegalArgumentException e) {
+                log.warn("Packet from bridge {} refused: {}", bridgeNodeId, e.getMessage());
+                return IngestResult.invalid(null, Reason.BAD_ENCODING);
+            }
+            String packetHash = crypto.fingerprint(sealed);
 
             // ---- Idempotency gate ----
             if (!idempotency.claim(packetHash)) {
@@ -50,7 +57,7 @@ public class BridgeIngestionService {
             // ---- Decrypt ----
             PaymentInstruction instruction;
             try {
-                instruction = crypto.decrypt(packet.getCiphertext());
+                instruction = crypto.decrypt(sealed);
             } catch (Exception e) {
                 log.warn("Decryption failed for packet {}: {}",
                         packetHash.substring(0, 12) + "...", e.getMessage());

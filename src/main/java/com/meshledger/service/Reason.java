@@ -4,6 +4,8 @@ package com.meshledger.service;
 public enum Reason {
     /** The sender's balance is below the amount. */
     INSUFFICIENT_FUNDS,
+    /** The ciphertext isn't Base64, or isn't the canonical spelling of its bytes. */
+    BAD_ENCODING,
     /** The ciphertext doesn't open with the server's key: tampered, truncated or junk. */
     DECRYPTION_FAILED,
     /** Signed longer ago than the freshness window allows. */
