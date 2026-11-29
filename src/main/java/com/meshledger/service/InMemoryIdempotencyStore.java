@@ -1,6 +1,7 @@
 package com.meshledger.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -14,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * contract for one server, but not across replicas.
  */
 @Service
+@ConditionalOnProperty(name = "upi.mesh.idempotency.store", havingValue = "memory", matchIfMissing = true)
 public class InMemoryIdempotencyStore implements IdempotencyStore {
 
     private final Map<String, Instant> seen = new ConcurrentHashMap<>();
