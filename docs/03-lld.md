@@ -28,7 +28,7 @@ com.meshledger
 │   └── HybridCryptoService          seal, open, fingerprint
 ├── service/
 │   ├── BridgeIngestionService       THE pipeline
-│   ├── IdempotencyService           the "seen it" list (claims)
+│   ├── IdempotencyStore             the "seen it" list (claims): in memory or Redis
 │   ├── SettlementService            debit + credit + ledger row, in one transaction
 │   ├── DemoService                  seeds accounts; plays the sender's phone
 │   ├── MeshSimulatorService         the virtual mesh: inject, gossip, collect uploads
@@ -44,7 +44,9 @@ com.meshledger
 |---|---|---|
 | `ServerKeyHolder` | Makes an RSA-2048 key pair at startup and keeps it in memory | `getPublicKey()`, `getPrivateKey()` |
 | `HybridCryptoService` | Seals a `PaymentInstruction` with the server's public key, opens it with the private key, and fingerprints a packet | `encrypt`, `decrypt`, `hashCiphertext` |
-| `IdempotencyService` | Remembers fingerprints for 24 h. The first caller wins | `claim(hash)`, `evictExpired()` (every 60 s) |
+| `IdempotencyStore` | Remembers fingerprints for 24 h. The first caller wins. Two implementations, picked by `upi.mesh.idempotency.store` | `claim(hash)`, `size()`, `clear()` |
+| `InMemoryIdempotencyStore` | The default: a `ConcurrentHashMap` inside one JVM | `evictExpired()` (every 60 s) |
+| `RedisIdempotencyStore` | Shared by every replica: `SET meshledger:claim:{hash} 1 EX 86400 NX` | |
 | `SettlementService` | Moves the money, or records a rejection | `settle(...)` (`@Transactional`) |
 | `BridgeIngestionService` | Runs the 5-step pipeline and turns every result into an `IngestResult` | `ingest(packet, bridgeId, hops)` |
 | `DemoService` | Seeds 4 demo accounts and builds sealed packets like a phone would | `seedAccounts()`, `createPacket(...)` |

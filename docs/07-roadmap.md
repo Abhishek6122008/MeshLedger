@@ -35,7 +35,9 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 
 ## Week 3: plumbing, then the protocol
 
-### Day 15: a claim store you can swap
+### Day 15 (In progress): a claim store you can swap
+
+- **Done so far.** The `IdempotencyStore` interface, the in-memory store (default) and the Redis store, picked by `upi.mesh.idempotency.store=memory|redis`. The command it sends is `SET meshledger:claim:{hash} 1 EX 86400 NX`. Still to do: the Base64 and ledger fixes, `docker-compose`, and the concurrency test on both stores.
 
 - **Goal.** The "seen it" list can live in memory or in Redis, and the code doesn't care which.
 - **Built.**
@@ -59,7 +61,7 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 - **Changed from the plan.**
   - The Base64 fix comes *before* the Redis key format is written down, so the documented key is the safe one.
   - Spring Boot 3.3.5 pins an old Testcontainers that probably fails on current Docker. The plan is to override its version in the pom, with no Java change. To be checked on the day.
-- **Open question for you:** the property name. The plan says `upimesh.idempotency.store`, while the existing keys use `upi.mesh.*`.
+- **Property name (was an open question).** `upi.mesh.idempotency.store`, matching the existing `upi.mesh.*` keys. Easy to rename if you prefer the plan's `upimesh.*`.
 
 ### Day 16: exactly once, across 3 servers
 
@@ -195,7 +197,6 @@ The Fineract additions are small and live inside their days. If one of them sque
 
 | Question | Needed by |
 |---|---|
-| Property name for the claim store | Day 15 |
 | Who carries the loss beyond the allowance | Day 19 |
 | Model format for the on-phone receiver model | Day 23 |
 | Which LLM for the investigator | Day 25 |
