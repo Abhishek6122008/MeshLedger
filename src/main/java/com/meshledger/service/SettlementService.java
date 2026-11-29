@@ -42,6 +42,10 @@ public class SettlementService {
 
         BigDecimal amount = instruction.getAmount();
         checkAmount(amount);
+        String nonce = instruction.getNonce();
+        if (nonce == null || nonce.isBlank() || nonce.length() > 64) {
+            throw new InvalidPaymentException(Reason.BAD_NONCE, "Nonce missing or longer than 64 characters");
+        }
 
         Account sender = accounts.findById(instruction.getSenderVpa())
                 .orElseThrow(() -> new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT,
@@ -66,6 +70,7 @@ public class SettlementService {
         tx.setPacketHash(packetHash);
         tx.setSenderVpa(instruction.getSenderVpa());
         tx.setReceiverVpa(instruction.getReceiverVpa());
+        tx.setNonce(instruction.getNonce());
         tx.setAmount(amount);
         tx.setSignedAt(Instant.ofEpochMilli(instruction.getSignedAt()));
         tx.setSettledAt(Instant.now());
@@ -101,6 +106,7 @@ public class SettlementService {
         tx.setPacketHash(packetHash);
         tx.setSenderVpa(instruction.getSenderVpa());
         tx.setReceiverVpa(instruction.getReceiverVpa());
+        tx.setNonce(instruction.getNonce());
         tx.setAmount(instruction.getAmount());
         tx.setSignedAt(Instant.ofEpochMilli(instruction.getSignedAt()));
         tx.setSettledAt(Instant.now());

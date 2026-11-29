@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -82,6 +83,10 @@ public class BridgeIngestionService {
             } catch (InvalidPaymentException e) {
                 log.warn("Packet {} refused: {}", packetHash.substring(0, 12) + "...", e.getMessage());
                 return IngestResult.invalid(packetHash, e.reason());
+            } catch (DataIntegrityViolationException e) {
+                // The ledger's unique keys are the last line: the whole settlement rolled back.
+                log.info("Packet {} is already in the ledger", packetHash.substring(0, 12) + "...");
+                return new IngestResult(Outcome.DUPLICATE, packetHash, Reason.ALREADY_IN_LEDGER, null);
             }
             if (tx.getStatus() == Transaction.Status.REJECTED) {
                 return IngestResult.rejected(packetHash, Reason.INSUFFICIENT_FUNDS, tx);

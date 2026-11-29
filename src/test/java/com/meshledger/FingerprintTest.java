@@ -1,7 +1,10 @@
 package com.meshledger;
 
+import com.meshledger.crypto.HybridCryptoService;
+import com.meshledger.crypto.ServerKeyHolder;
 import com.meshledger.model.AccountRepository;
 import com.meshledger.model.MeshPacket;
+import com.meshledger.model.PaymentInstruction;
 import com.meshledger.service.BridgeIngestionService;
 import com.meshledger.service.BridgeIngestionService.IngestResult;
 import com.meshledger.service.DemoService;
@@ -13,9 +16,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import java.math.BigDecimal;
 import java.util.Base64;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /** Day 0 bug 1: the same payment, spelled a second way in Base64, settled twice. */
 @SpringBootTest
@@ -24,6 +29,8 @@ class FingerprintTest {
     @Autowired private DemoService demo;
     @Autowired private BridgeIngestionService bridge;
     @Autowired private AccountRepository accounts;
+    @Autowired private HybridCryptoService crypto;
+    @Autowired private ServerKeyHolder serverKey;
 
     private BigDecimal balance(String vpa) {
         return accounts.findById(vpa).orElseThrow().getBalance();
@@ -74,6 +81,26 @@ class FingerprintTest {
         assertEquals(Outcome.INVALID, third.outcome());
         assertEquals(Reason.BAD_ENCODING, third.reason());
         assertEquals(0, alice.subtract(padded.amount()).compareTo(balance("alice@demo")), "moved exactly once");
+    }
+
+    // A device (or anyone holding the plaintext) can seal the same payment again: new AES key, new IV, so new bytes
+    // and a new fingerprint. Only the nonce stays the same.
+    @Test
+    void aPaymentSealedTwiceSettlesOnce() throws Exception {
+        PaymentInstruction payment = new PaymentInstruction("alice@demo", "carol@demo", new BigDecimal("25.00"),
+                "pin", UUID.randomUUID().toString(), System.currentTimeMillis());
+        MeshPacket one = withCiphertext(paddedPacket().packet(), crypto.encrypt(payment, serverKey.getPublicKey()));
+        MeshPacket two = withCiphertext(one, crypto.encrypt(payment, serverKey.getPublicKey()));
+        assertNotEquals(one.getCiphertext(), two.getCiphertext());
+
+        BigDecimal carol = balance("carol@demo");
+        IngestResult first = bridge.ingest(one, "bridge-a", 1);
+        IngestResult second = bridge.ingest(two, "bridge-b", 1);
+
+        assertEquals(Outcome.SETTLED, first.outcome());
+        assertEquals(Outcome.DUPLICATE, second.outcome());
+        assertEquals(Reason.ALREADY_IN_LEDGER, second.reason());
+        assertEquals(0, carol.add(new BigDecimal("25.00")).compareTo(balance("carol@demo")), "moved exactly once");
     }
 
     @Test
