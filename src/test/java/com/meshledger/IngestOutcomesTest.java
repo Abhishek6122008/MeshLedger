@@ -46,4 +46,18 @@ class IngestOutcomesTest {
         assertEquals(dave, balance("dave@demo"));
         assertEquals(bob, balance("bob@demo"));
     }
+
+    @Test
+    void anUnknownAccountIsInvalidNotAnInternalError() throws Exception {
+        BigDecimal alice = balance("alice@demo");
+        long rows = transactions.count();
+        MeshPacket packet = demo.createPacket("alice@demo", "nobody@demo", new BigDecimal("10.00"), "1234", 3);
+
+        IngestResult r = bridge.ingest(packet, "bridge-a", 1);
+
+        assertEquals(Outcome.INVALID, r.outcome());
+        assertEquals(Reason.UNKNOWN_ACCOUNT, r.reason());
+        assertEquals(alice, balance("alice@demo"));
+        assertEquals(rows, transactions.count());
+    }
 }

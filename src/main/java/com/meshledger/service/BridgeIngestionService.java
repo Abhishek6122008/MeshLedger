@@ -69,7 +69,13 @@ public class BridgeIngestionService {
             }
 
             // ---- Settle ----
-            Transaction tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            Transaction tx;
+            try {
+                tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            } catch (InvalidPaymentException e) {
+                log.warn("Packet {} refused: {}", packetHash.substring(0, 12) + "...", e.getMessage());
+                return IngestResult.invalid(packetHash, e.reason());
+            }
             if (tx.getStatus() == Transaction.Status.REJECTED) {
                 return IngestResult.rejected(packetHash, Reason.INSUFFICIENT_FUNDS, tx);
             }

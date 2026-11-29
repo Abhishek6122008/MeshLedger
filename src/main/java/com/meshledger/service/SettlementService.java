@@ -37,11 +37,11 @@ public class SettlementService {
                               String bridgeNodeId, int hopCount) {
 
         Account sender = accounts.findById(instruction.getSenderVpa())
-                .orElseThrow(() -> new IllegalArgumentException(
+                .orElseThrow(() -> new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT,
                         "Unknown sender VPA: " + instruction.getSenderVpa()));
 
         Account receiver = accounts.findById(instruction.getReceiverVpa())
-                .orElseThrow(() -> new IllegalArgumentException(
+                .orElseThrow(() -> new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT,
                         "Unknown receiver VPA: " + instruction.getReceiverVpa()));
 
         BigDecimal amount = instruction.getAmount();

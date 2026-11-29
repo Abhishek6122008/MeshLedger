@@ -10,6 +10,8 @@ public enum Reason {
     STALE_PACKET,
     /** Signed more than the allowed clock skew in the future. */
     FUTURE_DATED,
+    /** The sender or the receiver has no account here. */
+    UNKNOWN_ACCOUNT,
     /** Anything not foreseen. */
     INTERNAL_ERROR
 }
