@@ -35,7 +35,7 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 
 ## Week 3: plumbing, then the protocol
 
-### Day 15: a claim store you can swap
+### Day 15 (Done): a claim store you can swap
 
 - **Goal.** The "seen it" list can live in memory or in Redis, and the code doesn't care which.
 - **Built.**
@@ -59,7 +59,10 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 - **Changed from the plan.**
   - The Base64 fix comes *before* the Redis key format is written down, so the documented key is the safe one.
   - Spring Boot 3.3.5 pins an old Testcontainers that probably fails on current Docker. The plan is to override its version in the pom, with no Java change. To be checked on the day.
-- **Open question for you:** the property name. The plan says `upimesh.idempotency.store`, while the existing keys use `upi.mesh.*`.
+- **Decided:** the property is `upi.mesh.idempotency.store` (`memory` or `redis`), matching the existing `upi.mesh.*` keys.
+- **Done differently.**
+  - The Gratis run moves to Day 16. Gratis gets `SET NX` and `DEL` on its Day 8, which runs alongside this day.
+  - A sixth outcome, `ERROR` (HTTP 503), for a crash: the claim is released and the bridge sends the packet again. A refusal is a final answer and is recorded on the claim, so every copy gets the same one.
 
 ### Day 16: exactly once, across 3 servers
 
