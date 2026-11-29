@@ -7,7 +7,7 @@ import com.meshledger.model.PaymentInstruction;
 import com.meshledger.model.AccountRepository;
 import com.meshledger.service.BridgeIngestionService;
 import com.meshledger.service.DemoService;
-import com.meshledger.service.IdempotencyService;
+import com.meshledger.service.IdempotencyStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,7 +28,7 @@ class IdempotencyConcurrencyTest {
 
     @Autowired private DemoService demoService;
     @Autowired private BridgeIngestionService bridge;
-    @Autowired private IdempotencyService idempotency;
+    @Autowired private IdempotencyStore idempotency;
     @Autowired private AccountRepository accounts;
     @Autowired private HybridCryptoService crypto;
     @Autowired private ServerKeyHolder serverKey;

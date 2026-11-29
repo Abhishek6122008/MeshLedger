@@ -29,7 +29,7 @@ public class ApiController {
     @Autowired private BridgeIngestionService bridge;
     @Autowired private AccountRepository accountRepo;
     @Autowired private TransactionRepository txRepo;
-    @Autowired private IdempotencyService idempotency;
+    @Autowired private IdempotencyStore idempotency;
 
     // ------------------------------------------------------------------ key
 
