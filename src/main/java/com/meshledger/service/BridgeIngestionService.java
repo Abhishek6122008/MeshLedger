@@ -54,7 +54,7 @@ public class BridgeIngestionService {
             } catch (Exception e) {
                 log.warn("Decryption failed for packet {}: {}",
                         packetHash.substring(0, 12) + "...", e.getMessage());
-                return IngestResult.invalid(packetHash, "decryption_failed");
+                return IngestResult.invalid(packetHash, Reason.DECRYPTION_FAILED);
             }
 
             // ---- Freshness check (replay protection) ----
@@ -62,31 +62,37 @@ public class BridgeIngestionService {
             if (ageSeconds > maxAgeSeconds) {
                 log.warn("Packet {} too old ({}s), rejected",
                         packetHash.substring(0, 12) + "...", ageSeconds);
-                return IngestResult.invalid(packetHash, "stale_packet");
+                return IngestResult.invalid(packetHash, Reason.STALE_PACKET);
             }
             if (ageSeconds < -300) { // small clock-skew tolerance
-                return IngestResult.invalid(packetHash, "future_dated");
+                return IngestResult.invalid(packetHash, Reason.FUTURE_DATED);
             }
 
             // ---- Settle ----
             Transaction tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            if (tx.getStatus() == Transaction.Status.REJECTED) {
+                return IngestResult.rejected(packetHash, Reason.INSUFFICIENT_FUNDS, tx);
+            }
             return IngestResult.settled(packetHash, tx);
 
         } catch (Exception e) {
             log.error("Ingestion error: {}", e.getMessage(), e);
-            return IngestResult.invalid("?", "internal_error: " + e.getMessage());
+            return IngestResult.invalid("?", Reason.INTERNAL_ERROR);
         }
     }
 
-    public record IngestResult(String outcome, String packetHash, String reason, Long transactionId) {
+    public record IngestResult(Outcome outcome, String packetHash, Reason reason, Long transactionId) {
         public static IngestResult settled(String hash, Transaction tx) {
-            return new IngestResult("SETTLED", hash, null, tx.getId());
+            return new IngestResult(Outcome.SETTLED, hash, null, tx.getId());
+        }
+        public static IngestResult rejected(String hash, Reason reason, Transaction tx) {
+            return new IngestResult(Outcome.REJECTED, hash, reason, tx.getId());
         }
         public static IngestResult duplicate(String hash) {
-            return new IngestResult("DUPLICATE_DROPPED", hash, null, null);
+            return new IngestResult(Outcome.DUPLICATE, hash, null, null);
         }
-        public static IngestResult invalid(String hash, String reason) {
-            return new IngestResult("INVALID", hash, reason, null);
+        public static IngestResult invalid(String hash, Reason reason) {
+            return new IngestResult(Outcome.INVALID, hash, reason, null);
         }
     }
 }

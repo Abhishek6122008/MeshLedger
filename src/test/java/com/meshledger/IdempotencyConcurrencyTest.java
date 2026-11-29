@@ -8,6 +8,7 @@ import com.meshledger.model.AccountRepository;
 import com.meshledger.service.BridgeIngestionService;
 import com.meshledger.service.DemoService;
 import com.meshledger.service.IdempotencyService;
+import com.meshledger.service.Outcome;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,8 +61,8 @@ class IdempotencyConcurrencyTest {
                 try {
                     start.await();
                     BridgeIngestionService.IngestResult r = bridge.ingest(packet, node, 3);
-                    if ("SETTLED".equals(r.outcome())) settled.incrementAndGet();
-                    else if ("DUPLICATE_DROPPED".equals(r.outcome())) duplicates.incrementAndGet();
+                    if (r.outcome() == Outcome.SETTLED) settled.incrementAndGet();
+                    else if (r.outcome() == Outcome.DUPLICATE) duplicates.incrementAndGet();
                 } catch (Exception e) { throw new RuntimeException(e); }
             });
         }
@@ -91,7 +92,7 @@ class IdempotencyConcurrencyTest {
         packet.setCiphertext(new String(chars));
 
         BridgeIngestionService.IngestResult r = bridge.ingest(packet, "bridge-x", 1);
-        assertEquals("INVALID", r.outcome());
+        assertEquals(Outcome.INVALID, r.outcome());
     }
 
     @Test
