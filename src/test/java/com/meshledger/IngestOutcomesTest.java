@@ -10,6 +10,8 @@ import com.meshledger.service.DemoService;
 import com.meshledger.service.Outcome;
 import com.meshledger.service.Reason;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
@@ -59,5 +61,34 @@ class IngestOutcomesTest {
         assertEquals(Reason.UNKNOWN_ACCOUNT, r.reason());
         assertEquals(alice, balance("alice@demo"));
         assertEquals(rows, transactions.count());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "0.00", "-5.00", "0.001", "10.005", "10000.01"})
+    void anAmountThatBreaksTheMoneyRulesIsInvalid(String amount) throws Exception {
+        BigDecimal alice = balance("alice@demo");
+        BigDecimal bob = balance("bob@demo");
+        long rows = transactions.count();
+        MeshPacket packet = demo.createPacket("alice@demo", "bob@demo", new BigDecimal(amount), "1234", 3);
+
+        IngestResult r = bridge.ingest(packet, "bridge-a", 1);
+
+        assertEquals(Outcome.INVALID, r.outcome());
+        assertEquals(Reason.BAD_AMOUNT, r.reason());
+        assertEquals(alice, balance("alice@demo"));
+        assertEquals(bob, balance("bob@demo"));
+        assertEquals(rows, transactions.count());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.01", "1.10", "1.100"})
+    void twoDecimalPlacesAreFine(String amount) throws Exception {
+        BigDecimal alice = balance("alice@demo");
+        MeshPacket packet = demo.createPacket("alice@demo", "bob@demo", new BigDecimal(amount), "1234", 3);
+
+        IngestResult r = bridge.ingest(packet, "bridge-a", 1);
+
+        assertEquals(Outcome.SETTLED, r.outcome());
+        assertEquals(0, alice.subtract(new BigDecimal(amount)).compareTo(balance("alice@demo")));
     }
 }

@@ -12,6 +12,8 @@ public enum Reason {
     FUTURE_DATED,
     /** The sender or the receiver has no account here. */
     UNKNOWN_ACCOUNT,
+    /** Not a payable amount: zero or less, more than 2 decimal places, or over the per-payment limit. */
+    BAD_AMOUNT,
     /** Anything not foreseen. */
     INTERNAL_ERROR
 }

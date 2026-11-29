@@ -8,6 +8,7 @@ import com.meshledger.model.TransactionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,9 +33,15 @@ public class SettlementService {
     @Autowired private AccountRepository accounts;
     @Autowired private TransactionRepository transactions;
 
+    @Value("${upi.mesh.max-payment-amount:10000.00}")
+    private BigDecimal maxAmount;
+
     @Transactional
     public Transaction settle(PaymentInstruction instruction, String packetHash,
                               String bridgeNodeId, int hopCount) {
+
+        BigDecimal amount = instruction.getAmount();
+        checkAmount(amount);
 
         Account sender = accounts.findById(instruction.getSenderVpa())
                 .orElseThrow(() -> new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT,
@@ -43,11 +50,6 @@ public class SettlementService {
         Account receiver = accounts.findById(instruction.getReceiverVpa())
                 .orElseThrow(() -> new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT,
                         "Unknown receiver VPA: " + instruction.getReceiverVpa()));
-
-        BigDecimal amount = instruction.getAmount();
-        if (amount.signum() <= 0) {
-            throw new IllegalArgumentException("Amount must be positive");
-        }
 
         if (sender.getBalance().compareTo(amount) < 0) {
             log.warn("Insufficient balance: {} has ₹{}, tried to send ₹{}",
@@ -77,6 +79,20 @@ public class SettlementService {
                 packetHash.substring(0, 12) + "...", bridgeNodeId, hopCount);
 
         return tx;
+    }
+
+    // Rupees have two decimal places. An amount like 0.001 is refused, not rounded: the ledger column keeps 2 places,
+    // so rounding would move a different amount from the one the sender signed.
+    private void checkAmount(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) {
+            throw new InvalidPaymentException(Reason.BAD_AMOUNT, "Amount must be more than zero: " + amount);
+        }
+        if (amount.stripTrailingZeros().scale() > 2) {
+            throw new InvalidPaymentException(Reason.BAD_AMOUNT, "Amount has more than 2 decimal places: " + amount);
+        }
+        if (amount.compareTo(maxAmount) > 0) {
+            throw new InvalidPaymentException(Reason.BAD_AMOUNT, "Amount is over the limit of " + maxAmount + ": " + amount);
+        }
     }
 
     private Transaction recordRejected(PaymentInstruction instruction, String packetHash,
