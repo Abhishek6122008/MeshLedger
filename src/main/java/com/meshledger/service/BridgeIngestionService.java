@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -16,7 +17,7 @@ import java.time.Instant;
  * Orchestrates the full server-side pipeline for one inbound packet from a
  * bridge node:
  *
- *   1. Hash the ciphertext.
+ *   1. Hash the ciphertext's bytes (refusing non-canonical Base64).
  *   2. Try to claim that hash via the idempotency cache.
  *      - If already claimed: this is a duplicate. Drop it.
  *   3. Decrypt the ciphertext with the server's private key.
@@ -38,7 +39,13 @@ public class BridgeIngestionService {
 
     public IngestResult ingest(MeshPacket packet, String bridgeNodeId, int hopCount) {
         try {
-            String packetHash = crypto.hashCiphertext(packet.getCiphertext());
+            String packetHash;
+            try {
+                packetHash = crypto.hashCiphertext(packet.getCiphertext());
+            } catch (HybridCryptoService.NonCanonicalEncodingException e) {
+                log.warn("Packet from bridge {} refused: {}", bridgeNodeId, e.getMessage());
+                return IngestResult.invalid("?", "bad_encoding");
+            }
 
             // ---- Idempotency gate ----
             if (!idempotency.claim(packetHash)) {
@@ -69,7 +76,20 @@ public class BridgeIngestionService {
             }
 
             // ---- Settle ----
-            Transaction tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            Transaction tx;
+            try {
+                tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            } catch (SettlementService.AlreadyBooked | DataIntegrityViolationException e) {
+                // Same (sender, nonce) as a booked payment: the same payment sealed again, or one racing it.
+                log.info("Packet {} repeats a booked payment — dropped", packetHash.substring(0, 12) + "...");
+                return IngestResult.duplicate(packetHash);
+            } catch (SettlementService.Refused e) {
+                log.warn("Packet {} refused: {}", packetHash.substring(0, 12) + "...", e.getMessage());
+                return IngestResult.rejected(packetHash, e.reason(), null);
+            }
+            if (tx.getStatus() == Transaction.Status.REJECTED) {
+                return IngestResult.rejected(packetHash, "insufficient_funds", tx.getId());
+            }
             return IngestResult.settled(packetHash, tx);
 
         } catch (Exception e) {
@@ -81,6 +101,10 @@ public class BridgeIngestionService {
     public record IngestResult(String outcome, String packetHash, String reason, Long transactionId) {
         public static IngestResult settled(String hash, Transaction tx) {
             return new IngestResult("SETTLED", hash, null, tx.getId());
+        }
+        /** The packet was genuine but the ledger said no; the claim stays, so a retry gets the same answer. */
+        public static IngestResult rejected(String hash, String reason, Long transactionId) {
+            return new IngestResult("REJECTED", hash, reason, transactionId);
         }
         public static IngestResult duplicate(String hash) {
             return new IngestResult("DUPLICATE_DROPPED", hash, null, null);

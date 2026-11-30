@@ -37,16 +37,23 @@ public class SettlementService {
                               String bridgeNodeId, int hopCount) {
 
         Account sender = accounts.findById(instruction.getSenderVpa())
-                .orElseThrow(() -> new IllegalArgumentException(
+                .orElseThrow(() -> new Refused("unknown_account",
                         "Unknown sender VPA: " + instruction.getSenderVpa()));
 
         Account receiver = accounts.findById(instruction.getReceiverVpa())
-                .orElseThrow(() -> new IllegalArgumentException(
+                .orElseThrow(() -> new Refused("unknown_account",
                         "Unknown receiver VPA: " + instruction.getReceiverVpa()));
 
+        if (instruction.getNonce() == null || instruction.getNonce().isBlank() || instruction.getNonce().length() > 64) {
+            throw new Refused("invalid_nonce", "Payment has no usable nonce");
+        }
+        if (transactions.existsBySenderVpaAndNonce(instruction.getSenderVpa(), instruction.getNonce())) {
+            throw new AlreadyBooked();
+        }
+
         BigDecimal amount = instruction.getAmount();
-        if (amount.signum() <= 0) {
-            throw new IllegalArgumentException("Amount must be positive");
+        if (amount == null || amount.signum() <= 0) {
+            throw new Refused("invalid_amount", "Amount must be positive");
         }
 
         if (sender.getBalance().compareTo(amount) < 0) {
@@ -62,6 +69,7 @@ public class SettlementService {
 
         Transaction tx = new Transaction();
         tx.setPacketHash(packetHash);
+        tx.setNonce(instruction.getNonce());
         tx.setSenderVpa(instruction.getSenderVpa());
         tx.setReceiverVpa(instruction.getReceiverVpa());
         tx.setAmount(amount);
@@ -70,7 +78,7 @@ public class SettlementService {
         tx.setBridgeNodeId(bridgeNodeId);
         tx.setHopCount(hopCount);
         tx.setStatus(Transaction.Status.SETTLED);
-        transactions.save(tx);
+        transactions.saveAndFlush(tx); // a (sender, nonce) clash with a concurrent booking fails here, not at commit
 
         log.info("SETTLED ₹{} from {} to {} (packetHash={}, bridge={}, hops={})",
                 amount, sender.getVpa(), receiver.getVpa(),
@@ -79,10 +87,33 @@ public class SettlementService {
         return tx;
     }
 
+    /**
+     * A payment the ledger refuses before any money moves, with a reason the
+     * bridge can show (unknown_account, invalid_amount). Not a server error.
+     */
+    public static class Refused extends RuntimeException {
+        private final String reason;
+
+        public Refused(String reason, String message) {
+            super(message);
+            this.reason = reason;
+        }
+
+        public String reason() { return reason; }
+    }
+
+    /** This (sender, nonce) is already in the ledger: the same payment, sealed again. */
+    public static class AlreadyBooked extends RuntimeException {
+        public AlreadyBooked() {
+            super("payment already booked");
+        }
+    }
+
     private Transaction recordRejected(PaymentInstruction instruction, String packetHash,
                                        String bridgeNodeId, int hopCount) {
         Transaction tx = new Transaction();
         tx.setPacketHash(packetHash);
+        tx.setNonce(instruction.getNonce());
         tx.setSenderVpa(instruction.getSenderVpa());
         tx.setReceiverVpa(instruction.getReceiverVpa());
         tx.setAmount(instruction.getAmount());
@@ -91,6 +122,6 @@ public class SettlementService {
         tx.setBridgeNodeId(bridgeNodeId);
         tx.setHopCount(hopCount);
         tx.setStatus(Transaction.Status.REJECTED);
-        return transactions.save(tx);
+        return transactions.saveAndFlush(tx);
     }
 }
