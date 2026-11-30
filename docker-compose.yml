@@ -1,0 +1,39 @@
+# The services MeshLedger v2 talks to. Day 15 uses Redis for the shared claim store; Postgres and Kafka are here
+# from the start so later days only add their config.
+#
+#   docker compose up -d redis              # just the claim store
+#   docker compose up --build app           # the app, with claims in Redis
+#
+# Swap Redis for Gratis by pointing REDIS_HOST at it: the client only speaks RESP.
+services:
+  redis:
+    image: redis:8.2.2
+    ports: ["6379:6379"]
+
+  postgres:
+    image: postgres:17.6
+    environment:
+      POSTGRES_DB: meshledger
+      POSTGRES_USER: meshledger
+      POSTGRES_PASSWORD: meshledger
+    ports: ["5432:5432"]
+
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    ports: ["9092:9092"]
+
+  app:
+    build: .
+    depends_on: [redis]
+    environment:
+      UPI_MESH_IDEMPOTENCY_STORE: redis
+      REDIS_HOST: redis
+    ports: ["8080:8080"]
