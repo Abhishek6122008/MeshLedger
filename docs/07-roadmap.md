@@ -37,7 +37,13 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 
 ### Day 15 (In progress): a claim store you can swap
 
-- **Done so far.** The `IdempotencyStore` interface, the in-memory store (default) and the Redis store, picked by `upi.mesh.idempotency.store=memory|redis`. The command it sends is `SET meshledger:claim:{hash} 1 EX 86400 NX`. Still to do: the Base64 and ledger fixes, `docker-compose`, and the concurrency test on both stores.
+- **Done so far.**
+  - The `IdempotencyStore` interface, the in-memory store (default) and the Redis store, picked by `upi.mesh.idempotency.store=memory|redis`. The command it sends is `SET meshledger:claim:{hash} 1 EX 86400 NX`, where `{hash}` is the SHA-256 of the ciphertext's *bytes*.
+  - Non-canonical Base64 is refused (`bad_encoding`), so a re-spelled packet can't get a second fingerprint. `RespelledPacketTest` reproduces the double settlement without the fix.
+  - Unique `(sender, nonce)` in the ledger: the same payment sealed twice is `DUPLICATE_DROPPED`.
+  - `REJECTED` with a reason (`insufficient_funds`, `unknown_account`, `invalid_amount`, `invalid_nonce`) instead of `SETTLED` or `internal_error`.
+  - `docker-compose.yml` with Redis, Postgres and Kafka. By hand, against `redis:8.2.2` and against Gratis: a packet flushed twice settles once, and the claim key has its 86,400 s TTL.
+  - **Still to do:** `IdempotencyConcurrencyTest` on both stores with Testcontainers, the claim remembering its outcome, and the `Clock` bean.
 
 - **Goal.** The "seen it" list can live in memory or in Redis, and the code doesn't care which.
 - **Built.**
