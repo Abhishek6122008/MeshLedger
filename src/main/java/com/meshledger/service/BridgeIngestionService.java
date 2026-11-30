@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -78,6 +79,10 @@ public class BridgeIngestionService {
             Transaction tx;
             try {
                 tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            } catch (SettlementService.AlreadyBooked | DataIntegrityViolationException e) {
+                // Same (sender, nonce) as a booked payment: the same payment sealed again, or one racing it.
+                log.info("Packet {} repeats a booked payment — dropped", packetHash.substring(0, 12) + "...");
+                return IngestResult.duplicate(packetHash);
             } catch (SettlementService.Refused e) {
                 log.warn("Packet {} refused: {}", packetHash.substring(0, 12) + "...", e.getMessage());
                 return IngestResult.rejected(packetHash, e.reason(), null);

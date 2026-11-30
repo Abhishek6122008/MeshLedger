@@ -68,4 +68,30 @@ class OutcomesTest {
         assertEquals("REJECTED", bridge.ingest(p, "bridge-a", 1).outcome());
         assertEquals("DUPLICATE_DROPPED", bridge.ingest(p, "bridge-b", 1).outcome());
     }
+
+    // The same payment sealed twice has two ciphertexts, so two fingerprints; the ledger's (sender, nonce) catches it.
+    @Test
+    void theSamePaymentSealedTwiceMovesMoneyOnce() throws Exception {
+        BigDecimal before = accounts.findById("bob@demo").orElseThrow().getBalance();
+        PaymentInstruction i = new PaymentInstruction("bob@demo", "carol@demo", new BigDecimal("7.00"), "pin",
+                UUID.randomUUID().toString(), System.currentTimeMillis());
+        MeshPacket first = new MeshPacket();
+        first.setCiphertext(crypto.encrypt(i, serverKey.getPublicKey()));
+        MeshPacket again = new MeshPacket();
+        again.setCiphertext(crypto.encrypt(i, serverKey.getPublicKey()));
+        assertNotEquals(first.getCiphertext(), again.getCiphertext());
+
+        assertEquals("SETTLED", bridge.ingest(first, "bridge-a", 1).outcome());
+        assertEquals("DUPLICATE_DROPPED", bridge.ingest(again, "bridge-b", 1).outcome());
+        assertEquals(before.subtract(new BigDecimal("7.00")), accounts.findById("bob@demo").orElseThrow().getBalance());
+    }
+
+    @Test
+    void aPaymentWithoutANonceIsRejected() throws Exception {
+        PaymentInstruction i = new PaymentInstruction("alice@demo", "bob@demo", new BigDecimal("1.00"), "pin",
+                null, System.currentTimeMillis());
+        MeshPacket p = new MeshPacket();
+        p.setCiphertext(crypto.encrypt(i, serverKey.getPublicKey()));
+        assertEquals("invalid_nonce", bridge.ingest(p, "bridge-a", 1).reason());
+    }
 }
