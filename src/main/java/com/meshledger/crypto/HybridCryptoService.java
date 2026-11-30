@@ -126,19 +126,46 @@ public class HybridCryptoService {
     }
 
     /**
-     * SHA-256 of the ciphertext. THIS is the idempotency key.
+     * SHA-256 of the ciphertext's bytes. THIS is the idempotency key.
      *
      * Why ciphertext and not packetId? Because intermediates can rewrite packetId
-     * but cannot forge a valid ciphertext for a different payload. Two delivered
-     * copies of the same packet have identical ciphertexts, hence identical hashes.
+     * but cannot forge a valid ciphertext for a different payload.
+     *
+     * Why the decoded bytes, and only canonical Base64? The same bytes have more
+     * than one Base64 spelling (padding left off, unused low bits set in the
+     * last character). Hashing the text let a relay re-spell a packet, get a new
+     * fingerprint, and have the same payment settle twice. Now a spelling other
+     * than the one the encoder writes is refused, and the bytes are hashed.
      */
     public String hashCiphertext(String base64Ciphertext) throws Exception {
+        byte[] bytes = decodeCanonical(base64Ciphertext);
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-        byte[] hash = sha256.digest(base64Ciphertext.getBytes());
+        byte[] hash = sha256.digest(bytes);
         StringBuilder hex = new StringBuilder();
         for (byte b : hash) {
             hex.append(String.format("%02x", b));
         }
         return hex.toString();
+    }
+
+    /** Decodes Base64, refusing any spelling the standard encoder would not produce. */
+    static byte[] decodeCanonical(String base64) {
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(base64);
+        } catch (IllegalArgumentException e) {
+            throw new NonCanonicalEncodingException("not Base64");
+        }
+        if (!Base64.getEncoder().encodeToString(bytes).equals(base64)) {
+            throw new NonCanonicalEncodingException("non-canonical Base64");
+        }
+        return bytes;
+    }
+
+    /** The ciphertext is not in canonical Base64, so it has no fingerprint. */
+    public static class NonCanonicalEncodingException extends IllegalArgumentException {
+        public NonCanonicalEncodingException(String message) {
+            super(message);
+        }
     }
 }
