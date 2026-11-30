@@ -37,16 +37,16 @@ public class SettlementService {
                               String bridgeNodeId, int hopCount) {
 
         Account sender = accounts.findById(instruction.getSenderVpa())
-                .orElseThrow(() -> new IllegalArgumentException(
+                .orElseThrow(() -> new Refused("unknown_account",
                         "Unknown sender VPA: " + instruction.getSenderVpa()));
 
         Account receiver = accounts.findById(instruction.getReceiverVpa())
-                .orElseThrow(() -> new IllegalArgumentException(
+                .orElseThrow(() -> new Refused("unknown_account",
                         "Unknown receiver VPA: " + instruction.getReceiverVpa()));
 
         BigDecimal amount = instruction.getAmount();
-        if (amount.signum() <= 0) {
-            throw new IllegalArgumentException("Amount must be positive");
+        if (amount == null || amount.signum() <= 0) {
+            throw new Refused("invalid_amount", "Amount must be positive");
         }
 
         if (sender.getBalance().compareTo(amount) < 0) {
@@ -77,6 +77,21 @@ public class SettlementService {
                 packetHash.substring(0, 12) + "...", bridgeNodeId, hopCount);
 
         return tx;
+    }
+
+    /**
+     * A payment the ledger refuses before any money moves, with a reason the
+     * bridge can show (unknown_account, invalid_amount). Not a server error.
+     */
+    public static class Refused extends RuntimeException {
+        private final String reason;
+
+        public Refused(String reason, String message) {
+            super(message);
+            this.reason = reason;
+        }
+
+        public String reason() { return reason; }
     }
 
     private Transaction recordRejected(PaymentInstruction instruction, String packetHash,

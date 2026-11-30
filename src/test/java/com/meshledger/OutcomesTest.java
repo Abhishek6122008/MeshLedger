@@ -1,0 +1,71 @@
+package com.meshledger;
+
+import com.meshledger.crypto.HybridCryptoService;
+import com.meshledger.crypto.ServerKeyHolder;
+import com.meshledger.model.AccountRepository;
+import com.meshledger.model.MeshPacket;
+import com.meshledger.model.PaymentInstruction;
+import com.meshledger.service.BridgeIngestionService;
+import com.meshledger.service.BridgeIngestionService.IngestResult;
+import com.meshledger.service.DemoService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Every genuine packet gets a clear outcome; none ends as internal_error. */
+@SpringBootTest
+class OutcomesTest {
+
+    @Autowired private DemoService demo;
+    @Autowired private BridgeIngestionService bridge;
+    @Autowired private AccountRepository accounts;
+    @Autowired private HybridCryptoService crypto;
+    @Autowired private ServerKeyHolder serverKey;
+
+    private MeshPacket sealed(String from, String to, String amount) throws Exception {
+        PaymentInstruction i = new PaymentInstruction(from, to, new BigDecimal(amount), "pin",
+                UUID.randomUUID().toString(), System.currentTimeMillis());
+        MeshPacket p = new MeshPacket();
+        p.setPacketId(UUID.randomUUID().toString());
+        p.setCiphertext(crypto.encrypt(i, serverKey.getPublicKey()));
+        return p;
+    }
+
+    @Test
+    void notEnoughMoneyIsRejectedAndRecorded() throws Exception {
+        BigDecimal before = accounts.findById("dave@demo").orElseThrow().getBalance();
+        IngestResult r = bridge.ingest(demo.createPacket("dave@demo", "alice@demo",
+                before.add(new BigDecimal("1.00")), "1234", 5), "bridge-a", 1);
+        assertEquals("REJECTED", r.outcome());
+        assertEquals("insufficient_funds", r.reason());
+        assertNotNull(r.transactionId(), "the refusal is in the ledger");
+        assertEquals(before, accounts.findById("dave@demo").orElseThrow().getBalance());
+    }
+
+    @Test
+    void anUnknownAccountIsRejectedNotAnInternalError() throws Exception {
+        IngestResult r = bridge.ingest(sealed("alice@demo", "nobody@demo", "5.00"), "bridge-a", 1);
+        assertEquals("REJECTED", r.outcome());
+        assertEquals("unknown_account", r.reason());
+        r = bridge.ingest(sealed("nobody@demo", "alice@demo", "5.00"), "bridge-a", 1);
+        assertEquals("unknown_account", r.reason());
+    }
+
+    @Test
+    void aZeroOrNegativeAmountIsRejected() throws Exception {
+        assertEquals("invalid_amount", bridge.ingest(sealed("alice@demo", "bob@demo", "0.00"), "b", 1).reason());
+        assertEquals("invalid_amount", bridge.ingest(sealed("alice@demo", "bob@demo", "-5.00"), "b", 1).reason());
+    }
+
+    @Test
+    void aRejectedPacketDeliveredAgainIsADuplicate() throws Exception {
+        MeshPacket p = sealed("alice@demo", "nobody@demo", "5.00");
+        assertEquals("REJECTED", bridge.ingest(p, "bridge-a", 1).outcome());
+        assertEquals("DUPLICATE_DROPPED", bridge.ingest(p, "bridge-b", 1).outcome());
+    }
+}

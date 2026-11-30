@@ -75,7 +75,16 @@ public class BridgeIngestionService {
             }
 
             // ---- Settle ----
-            Transaction tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            Transaction tx;
+            try {
+                tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            } catch (SettlementService.Refused e) {
+                log.warn("Packet {} refused: {}", packetHash.substring(0, 12) + "...", e.getMessage());
+                return IngestResult.rejected(packetHash, e.reason(), null);
+            }
+            if (tx.getStatus() == Transaction.Status.REJECTED) {
+                return IngestResult.rejected(packetHash, "insufficient_funds", tx.getId());
+            }
             return IngestResult.settled(packetHash, tx);
 
         } catch (Exception e) {
@@ -87,6 +96,10 @@ public class BridgeIngestionService {
     public record IngestResult(String outcome, String packetHash, String reason, Long transactionId) {
         public static IngestResult settled(String hash, Transaction tx) {
             return new IngestResult("SETTLED", hash, null, tx.getId());
+        }
+        /** The packet was genuine but the ledger said no; the claim stays, so a retry gets the same answer. */
+        public static IngestResult rejected(String hash, String reason, Long transactionId) {
+            return new IngestResult("REJECTED", hash, reason, transactionId);
         }
         public static IngestResult duplicate(String hash) {
             return new IngestResult("DUPLICATE_DROPPED", hash, null, null);
