@@ -18,6 +18,18 @@ public interface IdempotencyStore {
     /** True if this caller is the first to claim the hash; false for a duplicate. */
     boolean claim(String packetHash);
 
+    /**
+     * Remembers the answer a claimed packet got, for the rest of the claim's
+     * TTL, so a duplicate can be told what happened to the original.
+     */
+    void record(String packetHash, String answer);
+
+    /**
+     * The answer recorded for a claimed hash, or null while the first caller
+     * is still working on it (or if the claim has expired).
+     */
+    String answer(String packetHash);
+
     /** How many hashes are remembered right now (for the dashboard). */
     long size();
 

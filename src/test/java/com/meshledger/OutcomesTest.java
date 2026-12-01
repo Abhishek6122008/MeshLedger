@@ -94,4 +94,20 @@ class OutcomesTest {
         p.setCiphertext(crypto.encrypt(i, serverKey.getPublicKey()));
         assertEquals("invalid_nonce", bridge.ingest(p, "bridge-a", 1).reason());
     }
+
+    // Fineract lesson 1: the claim remembers its answer, and a duplicate is told what the original got.
+    @Test
+    void aDuplicateIsToldTheOriginalAnswer() throws Exception {
+        MeshPacket p = sealed("alice@demo", "bob@demo", "3.00");
+        IngestResult first = bridge.ingest(p, "bridge-a", 1);
+        assertEquals("SETTLED", first.outcome());
+        IngestResult again = bridge.ingest(p, "bridge-b", 1);
+        assertEquals("DUPLICATE_DROPPED", again.outcome());
+        assertEquals("SETTLED", again.reason());
+        assertEquals(first.transactionId(), again.transactionId());
+
+        MeshPacket refused = sealed("alice@demo", "nobody@demo", "3.00");
+        bridge.ingest(refused, "bridge-a", 1);
+        assertEquals("REJECTED: unknown_account", bridge.ingest(refused, "bridge-b", 1).reason());
+    }
 }

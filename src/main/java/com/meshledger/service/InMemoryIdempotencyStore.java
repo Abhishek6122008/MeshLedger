@@ -22,7 +22,10 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
 
     @Autowired private Clock clock;
 
-    private final Map<String, Instant> seen = new ConcurrentHashMap<>();
+    /** When a hash was claimed, and the answer it got (null while in progress). */
+    record Entry(Instant claimedAt, String answer) {}
+
+    private final Map<String, Entry> seen = new ConcurrentHashMap<>();
 
     @Value("${upi.mesh.idempotency-ttl-seconds:86400}")
     private long ttlSeconds;
@@ -30,8 +33,19 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
     @Override
     public boolean claim(String packetHash) {
         Instant now = Instant.now(clock);
-        Instant prev = seen.putIfAbsent(packetHash, now);
+        Entry prev = seen.putIfAbsent(packetHash, new Entry(now, null));
         return prev == null;
+    }
+
+    @Override
+    public void record(String packetHash, String answer) {
+        seen.computeIfPresent(packetHash, (hash, e) -> new Entry(e.claimedAt(), answer));
+    }
+
+    @Override
+    public String answer(String packetHash) {
+        Entry e = seen.get(packetHash);
+        return e == null ? null : e.answer();
     }
 
     @Override
@@ -43,7 +57,7 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
     @Scheduled(fixedDelay = 60_000)
     public void evictExpired() {
         Instant cutoff = Instant.now(clock).minusSeconds(ttlSeconds);
-        seen.entrySet().removeIf(e -> e.getValue().isBefore(cutoff));
+        seen.entrySet().removeIf(e -> e.getValue().claimedAt().isBefore(cutoff));
     }
 
     @Override
