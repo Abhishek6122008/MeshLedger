@@ -39,11 +39,11 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 
 - **Done so far.**
   - The `IdempotencyStore` interface, the in-memory store (default) and the Redis store, picked by `upi.mesh.idempotency.store=memory|redis`. The command it sends is `SET meshledger:claim:{hash} 1 EX 86400 NX`, where `{hash}` is the SHA-256 of the ciphertext's *bytes*.
-  - Non-canonical Base64 is refused (`bad_encoding`), so a re-spelled packet can't get a second fingerprint. `RespelledPacketTest` reproduces the double settlement without the fix.
-  - Unique `(sender, nonce)` in the ledger: the same payment sealed twice is `DUPLICATE_DROPPED`.
-  - `REJECTED` with a reason (`insufficient_funds`, `unknown_account`, `invalid_amount`, `invalid_nonce`) instead of `SETTLED` or `internal_error`.
+  - Non-canonical Base64 is refused (`INVALID / BAD_ENCODING`), so a re-spelled packet can't get a second fingerprint. `RespelledPacketTest` reproduces the double settlement without the fix.
+  - Unique `(sender, nonce)` in the ledger: the same payment sealed twice is a `DUPLICATE`. No usable nonce is `INVALID / INVALID_NONCE`.
+  - Typed `Outcome` and `Reason`: an overspend is `REJECTED / INSUFFICIENT_FUNDS` (it was answered `SETTLED`), an unknown account is `INVALID / UNKNOWN_ACCOUNT` (it was `internal_error`), and the money rules make zero, negative, over-2-decimal or over-limit amounts `INVALID / BAD_AMOUNT`.
   - `docker-compose.yml` with Redis, Postgres and Kafka. By hand, against `redis:8.2.2` and against Gratis: a packet flushed twice settles once, and the claim key has its 86,400 s TTL.
-  - The claim remembers its answer (`SET … XX KEEPTTL` in Redis), and a duplicate is told the original's outcome and transaction id.
+  - The claim remembers its answer (`SET … XX KEEPTTL` in Redis), and a duplicate is told the original's outcome (`original`), reason and transaction id, or `IN_PROGRESS`.
   - A `Clock` bean; `FreshnessTest` moves it to check the 24 h window.
   - `RedisClaimStoreTest` runs every concurrency case on `redis:8.2.2` via Testcontainers (skipped without Docker), and on any image with `-Dclaimstore.image`. On Gratis with `SET KEEPTTL` all 5 pass.
   - **Testcontainers:** as feared, Boot 3.3.5's version can't talk to current Docker. Overriding to 1.21.3 wasn't enough on its own (it still asks for API 1.32); `docker-java.properties` with `api.version=1.44` fixes it.

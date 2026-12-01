@@ -13,7 +13,7 @@
 | A stranger changes the payment | Turns ₹500 into ₹5,000 | AES-GCM tamper seal | Today (v1) |
 | Many copies arrive | 3 bridges upload the same packet at once | Claim the fingerprint, plus a unique index in the DB | Today (v1), with a hole (below) |
 | An old packet is replayed | A captured packet is resent next week | Nonce + signedAt freshness window | Today (v1) |
-| The same bytes, re-spelled | `…A==` vs `…B==`, or padding dropped | Fingerprint the decoded bytes, and refuse odd spellings (`bad_encoding`) | Done (Day 15) |
+| The same bytes, re-spelled | `…A==` vs `…B==`, or padding dropped | Fingerprint the decoded bytes, and refuse odd spellings (`BAD_ENCODING`) | Done (Day 15) |
 | The same payment, sealed twice | A fresh AES key gives a new ciphertext and fingerprint | Unique `(sender, nonce)` in the ledger | Done (Day 15) |
 | A crash after the claim | A payment is blocked for 24 h | Claims that expire (a lease) and remember their answer | Planned (Days 15, 17) |
 | Two payments race on one balance | A lock conflict is reported as `INVALID` | Retry in a fresh transaction | Planned (Day 17) |
@@ -47,7 +47,7 @@ The test `tamperedCiphertextIsRejected` flips one character and checks exactly t
 
 - The server makes a **fingerprint**, a SHA-256 hash of the packet's decoded bytes, and tries to **claim** it (`IdempotencyStore.claim`). A packet whose Base64 isn't spelled the one standard way is refused first, so the same bytes can't get a second fingerprint.
 - In memory the claim is `putIfAbsent` on a concurrent map; in Redis or Gratis it is one `SET … NX EX`. Both are atomic: exactly one caller wins, however many arrive together.
-- Only the winner goes on to decrypt and settle. The others get `DUPLICATE_DROPPED`.
+- Only the winner goes on to decrypt and settle. The others get `DUPLICATE`, with the winner's answer once it has one.
 - A backup: the ledger has a **unique index** on the fingerprint, so the database refuses a second row.
 
 The test `singlePacketDeliveredByThreeBridgesSettlesExactlyOnce` releases 3 threads at the same instant and checks that 1 settles, 2 are dropped, and Alice is charged once.

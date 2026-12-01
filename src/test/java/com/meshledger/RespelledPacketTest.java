@@ -4,6 +4,8 @@ import com.meshledger.model.AccountRepository;
 import com.meshledger.model.MeshPacket;
 import com.meshledger.service.BridgeIngestionService;
 import com.meshledger.service.DemoService;
+import com.meshledger.service.Outcome;
+import com.meshledger.service.Reason;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -47,10 +49,10 @@ class RespelledPacketTest {
         MeshPacket packet = paddedPacket();
         String unpadded = packet.getCiphertext().replaceAll("=+$", "");
 
-        assertEquals("SETTLED", bridge.ingest(packet, "bridge-a", 2).outcome());
+        assertEquals(Outcome.SETTLED, bridge.ingest(packet, "bridge-a", 2).outcome());
         BridgeIngestionService.IngestResult second = bridge.ingest(copy(packet, unpadded), "bridge-b", 2);
-        assertEquals("INVALID", second.outcome());
-        assertEquals("bad_encoding", second.reason());
+        assertEquals(Outcome.INVALID, second.outcome());
+        assertEquals(Reason.BAD_ENCODING, second.reason());
 
         BigDecimal after = accounts.findById("carol@demo").orElseThrow().getBalance();
         assertEquals(before.subtract(new BigDecimal("10.00")), after);
@@ -62,7 +64,7 @@ class RespelledPacketTest {
         junk.setPacketId("id");
         junk.setCiphertext("not base64!");
         BridgeIngestionService.IngestResult r = bridge.ingest(junk, "bridge-a", 1);
-        assertEquals("INVALID", r.outcome());
-        assertEquals("bad_encoding", r.reason());
+        assertEquals(Outcome.INVALID, r.outcome());
+        assertEquals(Reason.BAD_ENCODING, r.reason());
     }
 }

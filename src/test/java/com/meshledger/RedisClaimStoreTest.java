@@ -3,6 +3,8 @@ package com.meshledger;
 import com.meshledger.model.MeshPacket;
 import com.meshledger.service.BridgeIngestionService;
 import com.meshledger.service.DemoService;
+import com.meshledger.service.Outcome;
+import com.meshledger.service.Reason;
 import com.meshledger.service.IdempotencyStore;
 import com.meshledger.service.RedisIdempotencyStore;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,6 @@ class RedisClaimStoreTest extends IdempotencyConcurrencyTest {
         assertEquals("SETTLED||" + r.transactionId(), redis.opsForValue().get(key));
         Long ttl = redis.getExpire(key);
         assertTrue(ttl != null && ttl > 86_000 && ttl <= 86_400, "TTL was " + ttl);
-        assertEquals("SETTLED", bridge.ingest(p, "bridge-b", 1).reason());
+        assertEquals(Outcome.SETTLED, bridge.ingest(p, "bridge-b", 1).original());
     }
 }

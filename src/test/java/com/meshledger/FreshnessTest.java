@@ -3,6 +3,8 @@ package com.meshledger;
 import com.meshledger.model.MeshPacket;
 import com.meshledger.service.BridgeIngestionService;
 import com.meshledger.service.DemoService;
+import com.meshledger.service.Outcome;
+import com.meshledger.service.Reason;
 import com.meshledger.support.MovableClock;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -42,7 +44,7 @@ class FreshnessTest {
     void aPacketJustInsideTheWindowSettles() throws Exception {
         MeshPacket p = packet();
         clock.move(Duration.ofHours(23).plusMinutes(59));
-        assertEquals("SETTLED", bridge.ingest(p, "bridge-a", 1).outcome());
+        assertEquals(Outcome.SETTLED, bridge.ingest(p, "bridge-a", 1).outcome());
     }
 
     @Test
@@ -50,14 +52,14 @@ class FreshnessTest {
         MeshPacket p = packet();
         clock.move(Duration.ofHours(24).plusMinutes(1));
         BridgeIngestionService.IngestResult r = bridge.ingest(p, "bridge-a", 1);
-        assertEquals("INVALID", r.outcome());
-        assertEquals("stale_packet", r.reason());
+        assertEquals(Outcome.INVALID, r.outcome());
+        assertEquals(Reason.STALE_PACKET, r.reason());
     }
 
     @Test
     void aPacketFromTheFutureIsRefused() throws Exception {
         MeshPacket p = packet();
         clock.move(Duration.ofMinutes(-10));
-        assertEquals("future_dated", bridge.ingest(p, "bridge-a", 1).reason());
+        assertEquals(Reason.FUTURE_DATED, bridge.ingest(p, "bridge-a", 1).reason());
     }
 }
