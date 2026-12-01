@@ -46,6 +46,12 @@
             <artifactId>h2</artifactId>
             <scope>runtime</scope>
         </dependency>
+        <!-- Postgres, for replicas that share one ledger (profile "postgres") -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
 
         <!-- Redis client, for the optional shared claim store (upi.mesh.idempotency.store=redis) -->
         <dependency>
