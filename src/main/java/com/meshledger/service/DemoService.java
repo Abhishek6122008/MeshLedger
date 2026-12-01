@@ -4,6 +4,8 @@ import com.meshledger.crypto.HybridCryptoService;
 import com.meshledger.crypto.ServerKeyHolder;
 import com.meshledger.model.Account;
 import com.meshledger.model.AccountRepository;
+import com.meshledger.model.JournalEntry;
+import com.meshledger.model.JournalRepository;
 import com.meshledger.model.MeshPacket;
 import com.meshledger.model.PaymentInstruction;
 import jakarta.annotation.PostConstruct;
@@ -31,18 +33,28 @@ public class DemoService {
     private static final Logger log = LoggerFactory.getLogger(DemoService.class);
 
     @Autowired private AccountRepository accounts;
+    @Autowired private JournalRepository journal;
     @Autowired private HybridCryptoService crypto;
     @Autowired private ServerKeyHolder serverKey;
 
     @PostConstruct
     public void seedAccounts() {
         if (accounts.count() == 0) {
-            accounts.save(new Account("alice@demo", "Alice",   new BigDecimal("5000.00")));
-            accounts.save(new Account("bob@demo",   "Bob",     new BigDecimal("1000.00")));
-            accounts.save(new Account("carol@demo", "Carol",   new BigDecimal("2500.00")));
-            accounts.save(new Account("dave@demo",  "Dave",    new BigDecimal("500.00")));
+            open("alice@demo", "Alice", "5000.00");
+            open("bob@demo",   "Bob",   "1000.00");
+            open("carol@demo", "Carol", "2500.00");
+            open("dave@demo",  "Dave",  "500.00");
             log.info("Seeded 4 demo accounts");
         }
+    }
+
+    // An opening balance is journaled like any movement: it comes from the bank's opening equity.
+    private void open(String vpa, String name, String balance) {
+        BigDecimal amount = new BigDecimal(balance);
+        accounts.save(new Account(vpa, name, amount));
+        Instant now = Instant.now(clock);
+        journal.save(new JournalEntry(null, JournalEntry.OPENING_EQUITY, JournalEntry.Direction.DEBIT, amount, now));
+        journal.save(new JournalEntry(null, vpa, JournalEntry.Direction.CREDIT, amount, now));
     }
 
     /**

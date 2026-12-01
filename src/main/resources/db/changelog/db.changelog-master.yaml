@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/changes/001-accounts.yaml
   - include:
       file: db/changelog/changes/002-transactions.yaml
+  - include:
+      file: db/changelog/changes/003-journal-entries.yaml

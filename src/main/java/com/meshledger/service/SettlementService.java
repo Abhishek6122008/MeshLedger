@@ -2,6 +2,8 @@ package com.meshledger.service;
 
 import com.meshledger.model.Account;
 import com.meshledger.model.AccountRepository;
+import com.meshledger.model.JournalEntry;
+import com.meshledger.model.JournalRepository;
 import com.meshledger.model.PaymentInstruction;
 import com.meshledger.model.Transaction;
 import com.meshledger.model.TransactionRepository;
@@ -35,6 +37,7 @@ public class SettlementService {
 
     @Autowired private AccountRepository accounts;
     @Autowired private TransactionRepository transactions;
+    @Autowired private JournalRepository journal;
 
     @Value("${upi.mesh.max-payment-amount:10000.00}")
     private BigDecimal maxAmount;
@@ -85,6 +88,10 @@ public class SettlementService {
         tx.setHopCount(hopCount);
         tx.setStatus(Transaction.Status.SETTLED);
         transactions.saveAndFlush(tx); // a (sender, nonce) clash with a concurrent booking fails here, not at commit
+
+        // Double entry: the same amount leaves one account and reaches the other, in the same transaction.
+        journal.save(new JournalEntry(tx.getId(), sender.getVpa(), JournalEntry.Direction.DEBIT, amount, tx.getSettledAt()));
+        journal.save(new JournalEntry(tx.getId(), receiver.getVpa(), JournalEntry.Direction.CREDIT, amount, tx.getSettledAt()));
 
         log.info("SETTLED ₹{} from {} to {} (packetHash={}, bridge={}, hops={})",
                 amount, sender.getVpa(), receiver.getVpa(),
