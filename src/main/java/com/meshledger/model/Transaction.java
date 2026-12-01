@@ -12,7 +12,8 @@ import java.time.Instant;
  */
 @Entity
 @Table(name = "transactions",
-        indexes = { @Index(name = "idx_packet_hash", columnList = "packetHash", unique = true) })
+        indexes = { @Index(name = "idx_packet_hash", columnList = "packetHash", unique = true) },
+        uniqueConstraints = { @UniqueConstraint(name = "uk_sender_nonce", columnNames = { "senderVpa", "nonce" }) })
 public class Transaction {
 
     @Id
@@ -27,6 +28,11 @@ public class Transaction {
 
     @Column(nullable = false)
     private String receiverVpa;
+
+    // The sender's id for this payment. The same payment sealed twice has two ciphertexts, so two fingerprints, but
+    // one (sender, nonce): this pair being unique is what stops it settling twice.
+    @Column(nullable = false, length = 64)
+    private String nonce;
 
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
@@ -56,6 +62,9 @@ public class Transaction {
 
     public String getPacketHash() { return packetHash; }
     public void setPacketHash(String packetHash) { this.packetHash = packetHash; }
+
+    public String getNonce() { return nonce; }
+    public void setNonce(String nonce) { this.nonce = nonce; }
 
     public String getSenderVpa() { return senderVpa; }
     public void setSenderVpa(String senderVpa) { this.senderVpa = senderVpa; }

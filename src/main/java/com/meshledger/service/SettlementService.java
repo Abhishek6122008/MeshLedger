@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 
 /**
@@ -27,6 +28,8 @@ import java.time.Instant;
  */
 @Service
 public class SettlementService {
+
+    @Autowired private Clock clock;
 
     private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
 
@@ -43,6 +46,10 @@ public class SettlementService {
         BigDecimal amount = instruction.getAmount();
         checkAmount(amount);
 
+        if (instruction.getNonce() == null || instruction.getNonce().isBlank() || instruction.getNonce().length() > 64) {
+            throw new InvalidPaymentException(Reason.INVALID_NONCE, "Payment has no usable nonce");
+        }
+
         Account sender = accounts.findById(instruction.getSenderVpa())
                 .orElseThrow(() -> new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT,
                         "Unknown sender VPA: " + instruction.getSenderVpa()));
@@ -50,6 +57,10 @@ public class SettlementService {
         Account receiver = accounts.findById(instruction.getReceiverVpa())
                 .orElseThrow(() -> new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT,
                         "Unknown receiver VPA: " + instruction.getReceiverVpa()));
+
+        if (transactions.existsBySenderVpaAndNonce(instruction.getSenderVpa(), instruction.getNonce())) {
+            throw new AlreadyBooked();
+        }
 
         if (sender.getBalance().compareTo(amount) < 0) {
             log.warn("Insufficient balance: {} has ₹{}, tried to send ₹{}",
@@ -64,21 +75,29 @@ public class SettlementService {
 
         Transaction tx = new Transaction();
         tx.setPacketHash(packetHash);
+        tx.setNonce(instruction.getNonce());
         tx.setSenderVpa(instruction.getSenderVpa());
         tx.setReceiverVpa(instruction.getReceiverVpa());
         tx.setAmount(amount);
         tx.setSignedAt(Instant.ofEpochMilli(instruction.getSignedAt()));
-        tx.setSettledAt(Instant.now());
+        tx.setSettledAt(Instant.now(clock));
         tx.setBridgeNodeId(bridgeNodeId);
         tx.setHopCount(hopCount);
         tx.setStatus(Transaction.Status.SETTLED);
-        transactions.save(tx);
+        transactions.saveAndFlush(tx); // a (sender, nonce) clash with a concurrent booking fails here, not at commit
 
         log.info("SETTLED ₹{} from {} to {} (packetHash={}, bridge={}, hops={})",
                 amount, sender.getVpa(), receiver.getVpa(),
                 packetHash.substring(0, 12) + "...", bridgeNodeId, hopCount);
 
         return tx;
+    }
+
+    /** This (sender, nonce) is already in the ledger: the same payment, sealed again. */
+    public static class AlreadyBooked extends RuntimeException {
+        public AlreadyBooked() {
+            super("payment already booked");
+        }
     }
 
     // Rupees have two decimal places. An amount like 0.001 is refused, not rounded: the ledger column keeps 2 places,
@@ -99,14 +118,15 @@ public class SettlementService {
                                        String bridgeNodeId, int hopCount) {
         Transaction tx = new Transaction();
         tx.setPacketHash(packetHash);
+        tx.setNonce(instruction.getNonce());
         tx.setSenderVpa(instruction.getSenderVpa());
         tx.setReceiverVpa(instruction.getReceiverVpa());
         tx.setAmount(instruction.getAmount());
         tx.setSignedAt(Instant.ofEpochMilli(instruction.getSignedAt()));
-        tx.setSettledAt(Instant.now());
+        tx.setSettledAt(Instant.now(clock));
         tx.setBridgeNodeId(bridgeNodeId);
         tx.setHopCount(hopCount);
         tx.setStatus(Transaction.Status.REJECTED);
-        return transactions.save(tx);
+        return transactions.saveAndFlush(tx);
     }
 }

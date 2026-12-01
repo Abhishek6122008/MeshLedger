@@ -6,6 +6,8 @@ public enum Reason {
     INSUFFICIENT_FUNDS,
     /** The ciphertext doesn't open with the server's key: tampered, truncated or junk. */
     DECRYPTION_FAILED,
+    /** The ciphertext isn't in canonical Base64, so it can't be fingerprinted safely. */
+    BAD_ENCODING,
     /** Signed longer ago than the freshness window allows. */
     STALE_PACKET,
     /** Signed more than the allowed clock skew in the future. */
@@ -14,6 +16,10 @@ public enum Reason {
     UNKNOWN_ACCOUNT,
     /** Not a payable amount: zero or less, more than 2 decimal places, or over the per-payment limit. */
     BAD_AMOUNT,
+    /** The payment carries no usable nonce, so the ledger can't tell it from a repeat. */
+    INVALID_NONCE,
+    /** For a {@link Outcome#DUPLICATE}: the first copy is still being handled, so there is no answer yet. */
+    IN_PROGRESS,
     /** Anything not foreseen. */
     INTERNAL_ERROR
 }
