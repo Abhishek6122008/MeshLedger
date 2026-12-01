@@ -56,7 +56,7 @@ class BooksTest {
     void theBooksBalanceAfterAStorm() throws Exception {
         String[] people = {"alice@demo", "bob@demo", "carol@demo", "dave@demo"};
         ExecutorService pool = Executors.newFixedThreadPool(8);
-        List<Future<?>> jobs = new java.util.ArrayList<>();
+        List<Future<BridgeIngestionService.IngestResult>> jobs = new java.util.ArrayList<>();
         for (int i = 0; i < 40; i++) {
             MeshPacket p = demo.createPacket(people[i % 4], people[(i + 1) % 4],
                     new BigDecimal(i % 7 == 0 ? "4000.00" : (i + 1) + ".25"), "1234", 5);
@@ -64,8 +64,19 @@ class BooksTest {
                 jobs.add(pool.submit(() -> bridge.ingest(p, "bridge", 2)));
             }
         }
-        for (Future<?> job : jobs) job.get(30, TimeUnit.SECONDS);
+        java.util.Map<String, Integer> answers = new java.util.TreeMap<>();
+        for (Future<BridgeIngestionService.IngestResult> job : jobs) {
+            BridgeIngestionService.IngestResult r = job.get(30, TimeUnit.SECONDS);
+            answers.merge(r.outcome() + (r.reason() == null ? "" : "/" + r.reason()), 1, Integer::sum);
+        }
         pool.shutdown();
+
+        // Every copy gets a real answer: settled, refused for want of money, or a duplicate. A lock conflict between
+        // two payments must not surface as an INVALID / INTERNAL_ERROR that leaves its claim stuck.
+        for (String answer : answers.keySet()) {
+            assertTrue(answer.startsWith("SETTLED") || answer.startsWith("REJECTED/INSUFFICIENT_FUNDS")
+                    || answer.startsWith("DUPLICATE"), "unexpected answers: " + answers);
+        }
 
         // Other test classes share this database, so check what holds whatever ran before: the books balance, and
         // the money in the accounts is exactly the 9000.00 opened.

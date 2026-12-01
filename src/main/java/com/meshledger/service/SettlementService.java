@@ -15,6 +15,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.time.Clock;
 import java.time.Instant;
 
@@ -53,13 +56,19 @@ public class SettlementService {
             throw new InvalidPaymentException(Reason.INVALID_NONCE, "Payment has no usable nonce");
         }
 
-        Account sender = accounts.findById(instruction.getSenderVpa())
-                .orElseThrow(() -> new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT,
-                        "Unknown sender VPA: " + instruction.getSenderVpa()));
-
-        Account receiver = accounts.findById(instruction.getReceiverVpa())
-                .orElseThrow(() -> new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT,
-                        "Unknown receiver VPA: " + instruction.getReceiverVpa()));
+        // Lock both rows first, in VPA order, so concurrent payments between the same accounts wait their turn.
+        Map<String, Account> locked = new HashMap<>();
+        for (Account a : accounts.lockInOrder(List.of(instruction.getSenderVpa(), instruction.getReceiverVpa()))) {
+            locked.put(a.getVpa(), a);
+        }
+        Account sender = locked.get(instruction.getSenderVpa());
+        if (sender == null) {
+            throw new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT, "Unknown sender VPA: " + instruction.getSenderVpa());
+        }
+        Account receiver = locked.get(instruction.getReceiverVpa());
+        if (receiver == null) {
+            throw new InvalidPaymentException(Reason.UNKNOWN_ACCOUNT, "Unknown receiver VPA: " + instruction.getReceiverVpa());
+        }
 
         if (transactions.existsBySenderVpaAndNonce(instruction.getSenderVpa(), instruction.getNonce())) {
             throw new AlreadyBooked();
