@@ -73,7 +73,23 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - Spring Boot 3.3.5 pins an old Testcontainers that probably fails on current Docker. The plan is to override its version in the pom, with no Java change. To be checked on the day.
 - **Property name (was an open question).** `upi.mesh.idempotency.store`, matching the existing `upi.mesh.*` keys. Easy to rename if you prefer the plan's `upimesh.*`.
 
-### Day 16: exactly once, across 3 servers
+### Day 16 (Done): exactly once, across 3 servers
+
+- **Result.** `docker compose --profile replicas` runs app1-3 on Postgres behind nginx, one RSA key, claims in Redis or Gratis. `Storm` (an outside client of `/api/bridge/ingest`), 500 payments × 3 copies on a fresh database:
+
+  | Claim store | SETTLED | REJECTED | DUPLICATE copies | Ledger rows | Books |
+  |---|---|---|---|---|---|
+  | `redis:8.2.2` | 451 | 49 | 1,000 | 500 | balance |
+  | Gratis (`SET KEEPTTL`, #60) | 457 | 43 | 1,000 | 500 | balance |
+
+  Each replica took 500 of the 1,500 deliveries. SETTLED/REJECTED differ between runs only because concurrent payments land in a different order.
+- **Found on the way.**
+  - Payments on the same accounts at once failed as `INTERNAL_ERROR` (optimistic-lock conflicts on H2, deadlocks on Postgres): 24 and 28 of 40 in `BooksTest`'s storm, each leaving its claim stuck. Settlement now locks both accounts in VPA order, and the storm asserts no such answer.
+  - Replicas started together on an empty database raced to create Liquibase's lock table. app1 migrates first; the others wait for it.
+- **Built.** Shared key (`upi.mesh.server-key` / `-file`), Liquibase changesets with `ddl-auto=validate` and `ChangelogRegistrationTest`, the double-entry journal, `BooksCheck` and `GET /api/books`, the seed as Liquibase changeset 004, the `postgres` profile and `PostgresBooksTest`, `Storm`, and the compose replicas.
+- **Not done.** Retry on lock conflict (lesson 2) stays on Day 17: ordered locks remove the conflicts this storm hit, but not every possible one.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** Three replicas share one ledger, and a duplicate storm still moves money once.
 - **Built.**
