@@ -1,10 +1,12 @@
 package com.meshledger.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -18,6 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @ConditionalOnProperty(name = "upi.mesh.idempotency.store", havingValue = "memory", matchIfMissing = true)
 public class InMemoryIdempotencyStore implements IdempotencyStore {
 
+    @Autowired private Clock clock;
+
     private final Map<String, Instant> seen = new ConcurrentHashMap<>();
 
     @Value("${upi.mesh.idempotency-ttl-seconds:86400}")
@@ -25,7 +29,7 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
 
     @Override
     public boolean claim(String packetHash) {
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         Instant prev = seen.putIfAbsent(packetHash, now);
         return prev == null;
     }
@@ -38,7 +42,7 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
     /** Periodically evict entries past their TTL so the map doesn't grow forever. */
     @Scheduled(fixedDelay = 60_000)
     public void evictExpired() {
-        Instant cutoff = Instant.now().minusSeconds(ttlSeconds);
+        Instant cutoff = Instant.now(clock).minusSeconds(ttlSeconds);
         seen.entrySet().removeIf(e -> e.getValue().isBefore(cutoff));
     }
 

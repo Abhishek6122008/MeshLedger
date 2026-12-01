@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.Instant;
 
 /**
@@ -27,6 +28,8 @@ import java.time.Instant;
  */
 @Service
 public class BridgeIngestionService {
+
+    @Autowired private Clock clock;
 
     private static final Logger log = LoggerFactory.getLogger(BridgeIngestionService.class);
 
@@ -65,7 +68,7 @@ public class BridgeIngestionService {
             }
 
             // ---- Freshness check (replay protection) ----
-            long ageSeconds = (Instant.now().toEpochMilli() - instruction.getSignedAt()) / 1000;
+            long ageSeconds = (Instant.now(clock).toEpochMilli() - instruction.getSignedAt()) / 1000;
             if (ageSeconds > maxAgeSeconds) {
                 log.warn("Packet {} too old ({}s), rejected",
                         packetHash.substring(0, 12) + "...", ageSeconds);

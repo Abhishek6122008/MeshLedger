@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 
 /**
@@ -26,6 +27,8 @@ import java.time.Instant;
  */
 @Service
 public class SettlementService {
+
+    @Autowired private Clock clock;
 
     private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
 
@@ -74,7 +77,7 @@ public class SettlementService {
         tx.setReceiverVpa(instruction.getReceiverVpa());
         tx.setAmount(amount);
         tx.setSignedAt(Instant.ofEpochMilli(instruction.getSignedAt()));
-        tx.setSettledAt(Instant.now());
+        tx.setSettledAt(Instant.now(clock));
         tx.setBridgeNodeId(bridgeNodeId);
         tx.setHopCount(hopCount);
         tx.setStatus(Transaction.Status.SETTLED);
@@ -118,7 +121,7 @@ public class SettlementService {
         tx.setReceiverVpa(instruction.getReceiverVpa());
         tx.setAmount(instruction.getAmount());
         tx.setSignedAt(Instant.ofEpochMilli(instruction.getSignedAt()));
-        tx.setSettledAt(Instant.now());
+        tx.setSettledAt(Instant.now(clock));
         tx.setBridgeNodeId(bridgeNodeId);
         tx.setHopCount(hopCount);
         tx.setStatus(Transaction.Status.REJECTED);
