@@ -58,7 +58,13 @@ public class BridgeIngestionService {
             }
 
             IngestResult result = process(packet, packetHash, bridgeNodeId, hopCount);
-            idempotency.record(packetHash, result.toAnswer());
+            try {
+                idempotency.record(packetHash, result.toAnswer());
+            } catch (RuntimeException e) {
+                // The payment's fate is already decided; losing the note only means duplicates hear IN_PROGRESS.
+                log.warn("Could not record the answer for packet {}: {}",
+                        packetHash.substring(0, 12) + "...", e.getMessage());
+            }
             return result;
 
         } catch (Exception e) {
