@@ -30,6 +30,7 @@ public class ApiController {
     @Autowired private AccountRepository accountRepo;
     @Autowired private TransactionRepository txRepo;
     @Autowired private IdempotencyStore idempotency;
+    @Autowired private BooksCheck books;
 
     // ------------------------------------------------------------------ key
 
@@ -172,5 +173,15 @@ public class ApiController {
     @GetMapping("/transactions")
     public List<Transaction> listTransactions() {
         return txRepo.findTop20ByOrderByIdDesc();
+    }
+
+    /**
+     * Do the books balance? 200 with the totals if they do, 409 with the
+     * problems if they don't, so a script can just check the status.
+     */
+    @GetMapping("/books")
+    public ResponseEntity<BooksCheck.Result> checkBooks() {
+        BooksCheck.Result result = books.run();
+        return ResponseEntity.status(result.balanced() ? 200 : 409).body(result);
     }
 }
