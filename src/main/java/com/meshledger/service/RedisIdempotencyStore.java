@@ -2,9 +2,13 @@ package com.meshledger.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.data.redis.connection.RedisStringCommands.SetOption;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.types.Expiration;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 /**
@@ -17,12 +21,18 @@ import java.time.Duration;
  *
  * "OK" means this caller is first; nil means the hash is already claimed. EX
  * makes the key free itself after the TTL, so no eviction job is needed.
+ *
+ * When the first caller is done, it replaces the "1" with the answer, keeping
+ * the TTL, so duplicates can read what happened:
+ *
+ *   SET meshledger:claim:{packetHash} {answer} XX KEEPTTL
  */
 @Service
 @ConditionalOnProperty(name = "upi.mesh.idempotency.store", havingValue = "redis")
 public class RedisIdempotencyStore implements IdempotencyStore {
 
     static final String PREFIX = "meshledger:claim:";
+    static final String IN_PROGRESS = "1";
 
     private final StringRedisTemplate redis;
     private final Duration ttl;
@@ -36,7 +46,21 @@ public class RedisIdempotencyStore implements IdempotencyStore {
     @Override
     public boolean claim(String packetHash) {
         // Boolean.TRUE, not just non-null: a failed call must never count as a win.
-        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(PREFIX + packetHash, "1", ttl));
+        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(PREFIX + packetHash, IN_PROGRESS, ttl));
+    }
+
+    @Override
+    public void record(String packetHash, String answer) {
+        byte[] key = (PREFIX + packetHash).getBytes(StandardCharsets.UTF_8);
+        byte[] value = answer.getBytes(StandardCharsets.UTF_8);
+        redis.execute((RedisCallback<Boolean>) c ->
+                c.stringCommands().set(key, value, Expiration.keepTtl(), SetOption.ifPresent()));
+    }
+
+    @Override
+    public String answer(String packetHash) {
+        String value = redis.opsForValue().get(PREFIX + packetHash);
+        return value == null || value.equals(IN_PROGRESS) ? null : value;
     }
 
     /** Not tracked: counting would mean scanning the keyspace on every dashboard poll. */

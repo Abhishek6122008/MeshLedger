@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.Instant;
 
 /**
@@ -27,6 +28,8 @@ import java.time.Instant;
  */
 @Service
 public class BridgeIngestionService {
+
+    @Autowired private Clock clock;
 
     private static final Logger log = LoggerFactory.getLogger(BridgeIngestionService.class);
 
@@ -51,51 +54,64 @@ public class BridgeIngestionService {
             if (!idempotency.claim(packetHash)) {
                 log.info("DUPLICATE packet {} from bridge {} — dropped",
                         packetHash.substring(0, 12) + "...", bridgeNodeId);
-                return IngestResult.duplicate(packetHash);
+                return IngestResult.duplicateOf(packetHash, idempotency.answer(packetHash));
             }
 
-            // ---- Decrypt ----
-            PaymentInstruction instruction;
+            IngestResult result = process(packet, packetHash, bridgeNodeId, hopCount);
             try {
-                instruction = crypto.decrypt(packet.getCiphertext());
-            } catch (Exception e) {
-                log.warn("Decryption failed for packet {}: {}",
+                idempotency.record(packetHash, result.toAnswer());
+            } catch (RuntimeException e) {
+                // The payment's fate is already decided; losing the note only means duplicates hear IN_PROGRESS.
+                log.warn("Could not record the answer for packet {}: {}",
                         packetHash.substring(0, 12) + "...", e.getMessage());
-                return IngestResult.invalid(packetHash, "decryption_failed");
             }
-
-            // ---- Freshness check (replay protection) ----
-            long ageSeconds = (Instant.now().toEpochMilli() - instruction.getSignedAt()) / 1000;
-            if (ageSeconds > maxAgeSeconds) {
-                log.warn("Packet {} too old ({}s), rejected",
-                        packetHash.substring(0, 12) + "...", ageSeconds);
-                return IngestResult.invalid(packetHash, "stale_packet");
-            }
-            if (ageSeconds < -300) { // small clock-skew tolerance
-                return IngestResult.invalid(packetHash, "future_dated");
-            }
-
-            // ---- Settle ----
-            Transaction tx;
-            try {
-                tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
-            } catch (SettlementService.AlreadyBooked | DataIntegrityViolationException e) {
-                // Same (sender, nonce) as a booked payment: the same payment sealed again, or one racing it.
-                log.info("Packet {} repeats a booked payment — dropped", packetHash.substring(0, 12) + "...");
-                return IngestResult.duplicate(packetHash);
-            } catch (SettlementService.Refused e) {
-                log.warn("Packet {} refused: {}", packetHash.substring(0, 12) + "...", e.getMessage());
-                return IngestResult.rejected(packetHash, e.reason(), null);
-            }
-            if (tx.getStatus() == Transaction.Status.REJECTED) {
-                return IngestResult.rejected(packetHash, "insufficient_funds", tx.getId());
-            }
-            return IngestResult.settled(packetHash, tx);
+            return result;
 
         } catch (Exception e) {
             log.error("Ingestion error: {}", e.getMessage(), e);
             return IngestResult.invalid("?", "internal_error: " + e.getMessage());
         }
+    }
+
+    // Everything after a won claim. Every return here is final, so its answer is recorded for duplicates.
+    private IngestResult process(MeshPacket packet, String packetHash, String bridgeNodeId, int hopCount) {
+        // ---- Decrypt ----
+        PaymentInstruction instruction;
+        try {
+            instruction = crypto.decrypt(packet.getCiphertext());
+        } catch (Exception e) {
+            log.warn("Decryption failed for packet {}: {}",
+                    packetHash.substring(0, 12) + "...", e.getMessage());
+            return IngestResult.invalid(packetHash, "decryption_failed");
+        }
+
+        // ---- Freshness check (replay protection) ----
+        long ageSeconds = (Instant.now(clock).toEpochMilli() - instruction.getSignedAt()) / 1000;
+        if (ageSeconds > maxAgeSeconds) {
+            log.warn("Packet {} too old ({}s), rejected",
+                    packetHash.substring(0, 12) + "...", ageSeconds);
+            return IngestResult.invalid(packetHash, "stale_packet");
+        }
+        if (ageSeconds < -300) { // small clock-skew tolerance
+            return IngestResult.invalid(packetHash, "future_dated");
+        }
+
+        // ---- Settle ----
+        Transaction tx;
+        try {
+            tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+        } catch (SettlementService.AlreadyBooked | DataIntegrityViolationException e) {
+            // Same (sender, nonce) as a booked payment: the same payment sealed again, or one racing it.
+            log.info("Packet {} repeats a booked payment — dropped", packetHash.substring(0, 12) + "...");
+            return IngestResult.duplicate(packetHash);
+        } catch (SettlementService.Refused e) {
+            log.warn("Packet {} refused: {}", packetHash.substring(0, 12) + "...", e.getMessage());
+            return IngestResult.rejected(packetHash, e.reason(), null);
+        }
+        if (tx.getStatus() == Transaction.Status.REJECTED) {
+            return IngestResult.rejected(packetHash, "insufficient_funds", tx.getId());
+        }
+        return IngestResult.settled(packetHash, tx);
     }
 
     public record IngestResult(String outcome, String packetHash, String reason, Long transactionId) {
@@ -108,6 +124,24 @@ public class BridgeIngestionService {
         }
         public static IngestResult duplicate(String hash) {
             return new IngestResult("DUPLICATE_DROPPED", hash, null, null);
+        }
+
+        /**
+         * A duplicate, told what the original got: reason is its outcome (and
+         * reason), transactionId its ledger row. With no answer yet, the
+         * original is still being processed: reason is IN_PROGRESS.
+         */
+        public static IngestResult duplicateOf(String hash, String answer) {
+            if (answer == null) return new IngestResult("DUPLICATE_DROPPED", hash, "IN_PROGRESS", null);
+            String[] parts = answer.split("\\|", -1);
+            String original = parts[1].isEmpty() ? parts[0] : parts[0] + ": " + parts[1];
+            Long tx = parts[2].isEmpty() ? null : Long.valueOf(parts[2]);
+            return new IngestResult("DUPLICATE_DROPPED", hash, original, tx);
+        }
+
+        /** outcome|reason|transactionId, the form the claim store keeps. */
+        String toAnswer() {
+            return outcome + "|" + (reason == null ? "" : reason) + "|" + (transactionId == null ? "" : transactionId);
         }
         public static IngestResult invalid(String hash, String reason) {
             return new IngestResult("INVALID", hash, reason, null);

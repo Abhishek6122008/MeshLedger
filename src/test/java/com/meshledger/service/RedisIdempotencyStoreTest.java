@@ -6,7 +6,9 @@ import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Duration;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
@@ -41,5 +43,14 @@ class RedisIdempotencyStoreTest {
     void noAnswerIsNotAClaim() {
         when(values.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(null);
         assertFalse(store.claim("abc"));
+    }
+
+    @Test
+    void anAnswerIsReadBackButAClaimInProgressHasNone() {
+        when(values.get("meshledger:claim:abc")).thenReturn("SETTLED||42");
+        when(values.get("meshledger:claim:new")).thenReturn("1");
+        assertEquals("SETTLED||42", store.answer("abc"));
+        assertNull(store.answer("new"));
+        assertNull(store.answer("gone"));
     }
 }

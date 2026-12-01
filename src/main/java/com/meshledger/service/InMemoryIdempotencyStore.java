@@ -1,10 +1,12 @@
 package com.meshledger.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -18,16 +20,32 @@ import java.util.concurrent.ConcurrentHashMap;
 @ConditionalOnProperty(name = "upi.mesh.idempotency.store", havingValue = "memory", matchIfMissing = true)
 public class InMemoryIdempotencyStore implements IdempotencyStore {
 
-    private final Map<String, Instant> seen = new ConcurrentHashMap<>();
+    @Autowired private Clock clock;
+
+    /** When a hash was claimed, and the answer it got (null while in progress). */
+    record Entry(Instant claimedAt, String answer) {}
+
+    private final Map<String, Entry> seen = new ConcurrentHashMap<>();
 
     @Value("${upi.mesh.idempotency-ttl-seconds:86400}")
     private long ttlSeconds;
 
     @Override
     public boolean claim(String packetHash) {
-        Instant now = Instant.now();
-        Instant prev = seen.putIfAbsent(packetHash, now);
+        Instant now = Instant.now(clock);
+        Entry prev = seen.putIfAbsent(packetHash, new Entry(now, null));
         return prev == null;
+    }
+
+    @Override
+    public void record(String packetHash, String answer) {
+        seen.computeIfPresent(packetHash, (hash, e) -> new Entry(e.claimedAt(), answer));
+    }
+
+    @Override
+    public String answer(String packetHash) {
+        Entry e = seen.get(packetHash);
+        return e == null ? null : e.answer();
     }
 
     @Override
@@ -38,8 +56,8 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
     /** Periodically evict entries past their TTL so the map doesn't grow forever. */
     @Scheduled(fixedDelay = 60_000)
     public void evictExpired() {
-        Instant cutoff = Instant.now().minusSeconds(ttlSeconds);
-        seen.entrySet().removeIf(e -> e.getValue().isBefore(cutoff));
+        Instant cutoff = Instant.now(clock).minusSeconds(ttlSeconds);
+        seen.entrySet().removeIf(e -> e.getValue().claimedAt().isBefore(cutoff));
     }
 
     @Override
