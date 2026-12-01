@@ -1,0 +1,12 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-accounts
+      author: abhishek
+      changes:
+        - createTable:
+            tableName: accounts
+            columns:
+              - column: { name: vpa, type: VARCHAR(255), constraints: { primaryKey: true, nullable: false } }
+              - column: { name: holder_name, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: balance, type: "NUMERIC(19, 2)", constraints: { nullable: false } }
+              - column: { name: version, type: BIGINT }
