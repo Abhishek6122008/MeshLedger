@@ -17,15 +17,16 @@ import java.time.Duration;
  *
  * A claim is one command, so it is atomic on the server:
  *
- *   SET meshledger:claim:{packetHash} 1 EX 86400 NX
+ *   SET meshledger:claim:{packetHash} 1 PX 30000 NX
  *
- * "OK" means this caller is first; nil means the hash is already claimed. EX
- * makes the key free itself after the TTL, so no eviction job is needed.
+ * "OK" means this caller holds it; nil means it is already claimed. The PX is
+ * the lease: if the holder dies mid-payment, the key frees itself and the next
+ * copy of the packet can try again.
  *
- * When the first caller is done, it replaces the "1" with the answer, keeping
- * the TTL, so duplicates can read what happened:
+ * When the holder is done, it replaces the "1" with the answer for the full
+ * 24 hours, so duplicates can read what happened:
  *
- *   SET meshledger:claim:{packetHash} {answer} XX KEEPTTL
+ *   SET meshledger:claim:{packetHash} {answer} XX EX 86400
  */
 @Service
 @ConditionalOnProperty(name = "upi.mesh.idempotency.store", havingValue = "redis")
@@ -36,17 +37,32 @@ public class RedisIdempotencyStore implements IdempotencyStore {
 
     private final StringRedisTemplate redis;
     private final Duration ttl;
+    private final Duration lease;
 
     public RedisIdempotencyStore(StringRedisTemplate redis,
-                                 @Value("${upi.mesh.idempotency-ttl-seconds:86400}") long ttlSeconds) {
+                                 @Value("${upi.mesh.idempotency-ttl-seconds:86400}") long ttlSeconds,
+                                 @Value("${upi.mesh.claim-lease-seconds:30}") long leaseSeconds) {
         this.redis = redis;
         this.ttl = Duration.ofSeconds(ttlSeconds);
+        this.lease = Duration.ofSeconds(leaseSeconds);
     }
 
     @Override
     public boolean claim(String packetHash) {
         // Boolean.TRUE, not just non-null: a failed call must never count as a win.
-        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(PREFIX + packetHash, IN_PROGRESS, ttl));
+        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(PREFIX + packetHash, IN_PROGRESS, lease));
+    }
+
+    /**
+     * Deletes the claim if it still says in progress. GET then DEL is two
+     * steps, so a new holder that claimed in between (only possible once our
+     * lease ran out) could lose its claim; the ledger's unique keys still stop
+     * that payment settling twice.
+     */
+    @Override
+    public void release(String packetHash) {
+        String key = PREFIX + packetHash;
+        if (IN_PROGRESS.equals(redis.opsForValue().get(key))) redis.delete(key);
     }
 
     @Override
@@ -54,7 +70,7 @@ public class RedisIdempotencyStore implements IdempotencyStore {
         byte[] key = (PREFIX + packetHash).getBytes(StandardCharsets.UTF_8);
         byte[] value = answer.getBytes(StandardCharsets.UTF_8);
         redis.execute((RedisCallback<Boolean>) c ->
-                c.stringCommands().set(key, value, Expiration.keepTtl(), SetOption.ifPresent()));
+                c.stringCommands().set(key, value, Expiration.from(ttl), SetOption.ifPresent()));
     }
 
     @Override

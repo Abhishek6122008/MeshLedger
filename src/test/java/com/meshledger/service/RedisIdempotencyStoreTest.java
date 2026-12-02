@@ -22,14 +22,14 @@ class RedisIdempotencyStoreTest {
 
     RedisIdempotencyStoreTest() {
         when(redis.opsForValue()).thenReturn(values);
-        store = new RedisIdempotencyStore(redis, 86400);
+        store = new RedisIdempotencyStore(redis, 86400, 30);
     }
 
     @Test
-    void claimIsOneSetNxWithTheTtl() {
-        when(values.setIfAbsent("meshledger:claim:abc", "1", Duration.ofSeconds(86400))).thenReturn(true);
+    void claimIsOneSetNxWithTheLease() {
+        when(values.setIfAbsent("meshledger:claim:abc", "1", Duration.ofSeconds(30))).thenReturn(true);
         assertTrue(store.claim("abc"));
-        verify(values).setIfAbsent("meshledger:claim:abc", "1", Duration.ofSeconds(86400));
+        verify(values).setIfAbsent("meshledger:claim:abc", "1", Duration.ofSeconds(30));
     }
 
     @Test

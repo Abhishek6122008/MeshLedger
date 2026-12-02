@@ -57,7 +57,15 @@ public class BridgeIngestionService {
                 return IngestResult.duplicateOf(packetHash, idempotency.answer(packetHash));
             }
 
-            IngestResult result = process(packet, packetHash, bridgeNodeId, hopCount);
+            IngestResult result;
+            try {
+                result = process(packet, packetHash, bridgeNodeId, hopCount);
+            } catch (RuntimeException e) {
+                // No answer to keep: let the next copy of this packet try again now, not after the lease.
+                log.error("Packet {} failed, claim released: {}", packetHash.substring(0, 12) + "...", e.getMessage(), e);
+                idempotency.release(packetHash);
+                return IngestResult.invalid(packetHash, Reason.INTERNAL_ERROR);
+            }
             try {
                 idempotency.record(packetHash, result.toAnswer());
             } catch (RuntimeException e) {

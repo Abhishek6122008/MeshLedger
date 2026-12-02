@@ -15,12 +15,24 @@ package com.meshledger.service;
  */
 public interface IdempotencyStore {
 
-    /** True if this caller is the first to claim the hash; false for a duplicate. */
+    /**
+     * True if this caller now holds the hash; false for a duplicate. A claim
+     * still in progress is a lease: once it runs out (the holder died
+     * mid-payment), the next caller can claim the hash again. A claim with a
+     * recorded answer lasts the full TTL.
+     */
     boolean claim(String packetHash);
 
     /**
-     * Remembers the answer a claimed packet got, for the rest of the claim's
-     * TTL, so a duplicate can be told what happened to the original.
+     * Gives up a claim that is still in progress, so the next copy of the
+     * packet can try at once instead of waiting out the lease. A claim that
+     * already has an answer is kept.
+     */
+    void release(String packetHash);
+
+    /**
+     * Remembers the answer a claimed packet got, for the full TTL from now, so
+     * a duplicate can be told what happened to the original.
      */
     void record(String packetHash, String answer);
 
