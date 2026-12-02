@@ -107,7 +107,15 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - Liquibase plus a registration test ([5](06-fineract-lessons.md#5-liquibase-and-a-check-that-every-migration-is-registered)).
 - **Changed from the plan.** Day 0 left "Flyway or validate" open. Now it's Liquibase with `ddl-auto=validate`.
 
-### Day 17: Kafka, and no payment blocked forever
+### Day 17 (In progress): Kafka, and no payment blocked forever
+
+- **Done.**
+  - The claim's lease: an unanswered claim lapses after `upi.mesh.claim-lease-seconds` (30 s), and a payment that throws releases its claim at once. `LeaseTest` crashes after the claim and the next copy settles.
+  - Retry on write collisions: up to 3 attempts, each its own transaction, then the claim is released. `RetryTest` (three cases fail without it). The natural `@Version` collision is gone since Day 16's ordered locks, so the test raises the same exceptions Spring does.
+  - The consumer's approach, traps and acceptance tests: [09-idempotent-consumer.md](09-idempotent-consumer.md).
+- **Yours.** The Kafka idempotent consumer itself, and with it the `kafka` profile and the producer in ingest.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** Put a queue between "received" and "settled". A claim that crashes must not block its payment.
 - **Built.**
