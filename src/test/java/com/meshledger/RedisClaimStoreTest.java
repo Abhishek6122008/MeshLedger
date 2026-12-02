@@ -50,10 +50,11 @@ class RedisClaimStoreTest extends IdempotencyConcurrencyTest {
     }
 
     @Test
-    void theAnswerIsStoredWithoutRestartingTheTtl() throws Exception {
+    void theAnswerIsKeptForTheFullTtl() throws Exception {
         MeshPacket p = demo.createPacket("alice@demo", "bob@demo", new BigDecimal("2.00"), "1234", 5);
         BridgeIngestionService.IngestResult r = bridge.ingest(p, "bridge-a", 1);
         String key = "meshledger:claim:" + r.packetHash();
+        // Claimed with a 30 s lease, then the answer replaces it for 24 hours.
         assertEquals("SETTLED||" + r.transactionId(), redis.opsForValue().get(key));
         Long ttl = redis.getExpire(key);
         assertTrue(ttl != null && ttl > 86_000 && ttl <= 86_400, "TTL was " + ttl);

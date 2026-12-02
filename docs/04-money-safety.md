@@ -15,8 +15,8 @@
 | An old packet is replayed | A captured packet is resent next week | Nonce + signedAt freshness window | Today (v1) |
 | The same bytes, re-spelled | `…A==` vs `…B==`, or padding dropped | Fingerprint the decoded bytes, and refuse odd spellings (`BAD_ENCODING`) | Done (Day 15) |
 | The same payment, sealed twice | A fresh AES key gives a new ciphertext and fingerprint | Unique `(sender, nonce)` in the ledger | Done (Day 15) |
-| A crash after the claim | A payment is blocked for 24 h | Claims that expire (a lease) and remember their answer | Planned (Days 15, 17) |
-| Two payments race on one balance | A lock conflict is reported as `INVALID` | Lock both accounts in VPA order (done, Day 16); retry what's left (Day 17) | Partly done |
+| A crash after the claim | A payment is blocked for 24 h | Claims that expire (a 30 s lease), are released on failure, and remember their answer | Done (Days 15, 17) |
+| Two payments race on one balance | A lock conflict is reported as `INVALID` | Lock both accounts in VPA order (Day 16), retry what's left (Day 17) | Done |
 | Offline double-spend | Alice pays Bob and Carol with the same ₹500 | Holds, device signatures, spend tags, risk models | Planned (Days 19–27) |
 | The books drift | A bug moves money from nowhere | Double-entry journal + `GET /api/books` | Done (Day 16) |
 

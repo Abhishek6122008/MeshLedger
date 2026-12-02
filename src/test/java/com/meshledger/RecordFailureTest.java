@@ -41,6 +41,7 @@ class RecordFailureTest {
                 public String answer(String hash) { return null; }
                 public long size() { return claimed.size(); }
                 public void clear() { claimed.clear(); }
+                public void release(String hash) { claimed.remove(hash); }
             };
         }
     }
