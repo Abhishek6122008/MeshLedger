@@ -9,6 +9,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -39,6 +41,12 @@ public class BridgeIngestionService {
 
     @Value("${upi.mesh.packet-max-age-seconds:86400}")
     private long maxAgeSeconds;
+
+    @Value("${upi.mesh.settle-attempts:3}")
+    private int settleAttempts;
+
+    @Value("${upi.mesh.settle-retry-pause-ms:20}")
+    private long retryPauseMillis;
 
     public IngestResult ingest(MeshPacket packet, String bridgeNodeId, int hopCount) {
         try {
@@ -107,7 +115,7 @@ public class BridgeIngestionService {
         // ---- Settle ----
         Transaction tx;
         try {
-            tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            tx = settleWithRetry(instruction, packetHash, bridgeNodeId, hopCount);
         } catch (SettlementService.AlreadyBooked | DataIntegrityViolationException e) {
             // Same (sender, nonce) as a booked payment: the same payment sealed again, or one racing it.
             log.info("Packet {} repeats a booked payment — dropped", packetHash.substring(0, 12) + "...");
@@ -126,6 +134,32 @@ public class BridgeIngestionService {
      * The answer for one delivered copy. For a {@link Outcome#DUPLICATE}, {@code original} is what the first copy got
      * (with its reason and ledger id), or null with reason {@link Reason#IN_PROGRESS} while it is still being handled.
      */
+    /**
+     * Fineract lesson 2: when two writes collide (a version conflict, a lock
+     * that timed out, a deadlock the database broke), try again a few times,
+     * each in a fresh transaction (settle is @Transactional, so every call is
+     * one), with a growing pause. Past the last attempt the exception goes up
+     * and the claim is released, so the packet can come back.
+     */
+    private Transaction settleWithRetry(PaymentInstruction instruction, String packetHash,
+                                        String bridgeNodeId, int hopCount) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            } catch (OptimisticLockingFailureException | PessimisticLockingFailureException e) {
+                if (attempt >= settleAttempts) throw e;
+                log.info("Packet {} collided with another payment (attempt {} of {}), retrying: {}",
+                        packetHash.substring(0, 12) + "...", attempt, settleAttempts, e.getClass().getSimpleName());
+                try {
+                    Thread.sleep(retryPauseMillis << (attempt - 1));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+    }
+
     public record IngestResult(Outcome outcome, String packetHash, Reason reason, Long transactionId, Outcome original) {
         public static IngestResult settled(String hash, Transaction tx) {
             return new IngestResult(Outcome.SETTLED, hash, null, tx.getId(), null);
