@@ -7,7 +7,7 @@
 #   deploy/make-server-key.sh                   # once: the key every replica shares
 #   docker compose --profile replicas up -d --build
 #   java -cp target/meshledger-*.jar -Dloader.main=com.meshledger.tools.Storm \
-#        org.springframework.boot.loader.launch.PropertiesLauncher http://localhost:8080
+#        org.springframework.boot.loader.launch.PropertiesLauncher --url=http://localhost:8080
 #
 # Claims go to Redis. To use Gratis instead, build an image with Gratis's bench/build-image.sh and run
 #   GRATIS_IMAGE=gratis:<sha> CLAIM_STORE_HOST=gratis docker compose --profile replicas --profile gratis up -d
