@@ -27,5 +27,6 @@ The only results quoted today are what we *observed* when we poked the v1 server
 | 6 | [Lessons from Apache Fineract](06-fineract-lessons.md) | Ideas I learned while contributing to Fineract, and where they go here |
 | 7 | [Roadmap](07-roadmap.md) | The full plan, day by day |
 | 8 | [Glossary](08-glossary.md) | Every term, in a line or two |
+| 9 | [The idempotent consumer](09-idempotent-consumer.md) | Day 17's Kafka consumer: the approach, the traps, and the tests it must pass |
 
 Short on time? Read 1 and 2. For the rest, read the "In one minute" box at the top of each doc.

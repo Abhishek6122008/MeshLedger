@@ -35,7 +35,19 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 
 ## Week 3: plumbing, then the protocol
 
-### Day 15: a claim store you can swap
+### Day 15 (Done): a claim store you can swap
+
+- **Done so far.**
+  - The `IdempotencyStore` interface, the in-memory store (default) and the Redis store, picked by `upi.mesh.idempotency.store=memory|redis`. The command it sends is `SET meshledger:claim:{hash} 1 EX 86400 NX`, where `{hash}` is the SHA-256 of the ciphertext's *bytes*.
+  - Non-canonical Base64 is refused (`INVALID / BAD_ENCODING`), so a re-spelled packet can't get a second fingerprint. `RespelledPacketTest` reproduces the double settlement without the fix.
+  - Unique `(sender, nonce)` in the ledger: the same payment sealed twice is `DUPLICATE / ALREADY_IN_LEDGER`. No usable nonce is `INVALID / BAD_NONCE`.
+  - Typed `Outcome` and `Reason`: an overspend is `REJECTED / INSUFFICIENT_FUNDS` (it was answered `SETTLED`), an unknown account is `INVALID / UNKNOWN_ACCOUNT` (it was `internal_error`), and the money rules make zero, negative, over-2-decimal or over-limit amounts `INVALID / BAD_AMOUNT`.
+  - `docker-compose.yml` with Redis, Postgres and Kafka. By hand, against `redis:8.2.2` and against Gratis: a packet flushed twice settles once, and the claim key has its 86,400 s TTL.
+  - The claim remembers its answer (`SET … XX KEEPTTL` in Redis), and a duplicate is told the original's outcome (`original`), reason and transaction id, or `IN_PROGRESS`.
+  - A `Clock` bean; `FreshnessTest` moves it to check the 24 h window.
+  - `RedisClaimStoreTest` runs every concurrency case on `redis:8.2.2` via Testcontainers (skipped without Docker), and on any image with `-Dclaimstore.image`. On Gratis with `SET KEEPTTL` all 5 pass.
+  - **Testcontainers:** as feared, Boot 3.3.5's version can't talk to current Docker. Overriding to 1.21.3 wasn't enough on its own (it still asks for API 1.32); `docker-java.properties` with `api.version=1.44` fixes it.
+  - **Left for Day 17:** the claim's lease. A claim whose holder crashes still blocks its packet until the TTL ends.
 
 - **Goal.** The "seen it" list can live in memory or in Redis, and the code doesn't care which.
 - **Built.**
@@ -59,9 +71,25 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 - **Changed from the plan.**
   - The Base64 fix comes *before* the Redis key format is written down, so the documented key is the safe one.
   - Spring Boot 3.3.5 pins an old Testcontainers that probably fails on current Docker. The plan is to override its version in the pom, with no Java change. To be checked on the day.
-- **Open question for you:** the property name. The plan says `upimesh.idempotency.store`, while the existing keys use `upi.mesh.*`.
+- **Property name (was an open question).** `upi.mesh.idempotency.store`, matching the existing `upi.mesh.*` keys. Easy to rename if you prefer the plan's `upimesh.*`.
 
-### Day 16: exactly once, across 3 servers
+### Day 16 (Done): exactly once, across 3 servers
+
+- **Result.** `docker compose --profile replicas` runs app1-3 on Postgres behind nginx, one RSA key, claims in Redis or Gratis. `Storm` (an outside client of `/api/bridge/ingest`), 500 payments × 3 copies on a fresh database:
+
+  | Claim store | SETTLED | REJECTED | DUPLICATE copies | Ledger rows | Books |
+  |---|---|---|---|---|---|
+  | `redis:8.2.2` | 451 | 49 | 1,000 | 500 | balance |
+  | Gratis (`SET KEEPTTL`, #60) | 457 | 43 | 1,000 | 500 | balance |
+
+  Each replica took 500 of the 1,500 deliveries. SETTLED/REJECTED differ between runs only because concurrent payments land in a different order.
+- **Found on the way.**
+  - Payments on the same accounts at once failed as `INTERNAL_ERROR` (optimistic-lock conflicts on H2, deadlocks on Postgres): 24 and 28 of 40 in `BooksTest`'s storm, each leaving its claim stuck. Settlement now locks both accounts in VPA order, and the storm asserts no such answer.
+  - Replicas started together on an empty database raced to create Liquibase's lock table. app1 migrates first; the others wait for it.
+- **Built.** Shared key (`upi.mesh.server-key` / `-file`), Liquibase changesets with `ddl-auto=validate` and `ChangelogRegistrationTest`, the double-entry journal, `BooksCheck` and `GET /api/books`, the seed as Liquibase changeset 004, the `postgres` profile and `PostgresBooksTest`, `Storm`, and the compose replicas.
+- **Not done.** Retry on lock conflict (lesson 2) stays on Day 17: ordered locks remove the conflicts this storm hit, but not every possible one.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** Three replicas share one ledger, and a duplicate storm still moves money once.
 - **Built.**
@@ -79,7 +107,15 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - Liquibase plus a registration test ([5](06-fineract-lessons.md#5-liquibase-and-a-check-that-every-migration-is-registered)).
 - **Changed from the plan.** Day 0 left "Flyway or validate" open. Now it's Liquibase with `ddl-auto=validate`.
 
-### Day 17: Kafka, and no payment blocked forever
+### Day 17 (In progress): Kafka, and no payment blocked forever
+
+- **Done.**
+  - The claim's lease: an unanswered claim lapses after `upi.mesh.claim-lease-seconds` (30 s), and a payment that throws releases its claim at once. `LeaseTest` crashes after the claim and the next copy settles.
+  - Retry on write collisions: up to 3 attempts, each its own transaction, then the claim is released. `RetryTest` (three cases fail without it). The natural `@Version` collision is gone since Day 16's ordered locks, so the test raises the same exceptions Spring does.
+  - The consumer's approach, traps and acceptance tests: [09-idempotent-consumer.md](09-idempotent-consumer.md).
+- **Yours.** The Kafka idempotent consumer itself, and with it the `kafka` profile and the producer in ingest.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** Put a queue between "received" and "settled". A claim that crashes must not block its payment.
 - **Built.**
@@ -95,7 +131,27 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - Retry on lock conflicts ([2](06-fineract-lessons.md#2-retry-when-two-writes-collide)).
 - **Changed from the plan.** Kafka makes settlement asynchronous, so the bridge no longer gets a transaction id straight away. It sits behind a profile, and the default stays synchronous, so today's tests keep their meaning.
 
-### Day 18: a reconnect storm
+### Day 18 (Done): a reconnect storm
+
+- **Result.** 200 bridges come online at once; 500 payments, each carried by 3 of them (1,500 deliveries). One server on Postgres, a fresh ledger per claim store, 3 warm-up storms, then 5 runs. Median (min–max):
+
+  | Claim store | Deliveries/s | p50 ms | p99 ms | Ledger rows = payments | Books |
+  |---|---|---|---|---|---|
+  | In-memory | 743 (669–858) | 9.2 (8.9–10.2) | 1,281 (1,042–1,388) | yes, all 5 | balanced |
+  | `redis:8.2.2` | 701 (600–801) | 13.5 (12.2–19.7) | 1,347 (1,121–1,433) | yes, all 5 | balanced |
+  | Gratis v2 (`34ad72b`) | 686 (609–796) | 13.0 (11.5–17.6) | 1,345 (1,032–1,482) | yes, all 5 | balanced |
+  | Gratis v1 (`39f0113`) | 537 (432–564) | 309.8 (259.9–409.4) | 875 (721–1,089) | yes, all 5 | balanced, but its claims don't work (below) |
+
+  Command: `bench/reconnect-storm.sh memory redis gratis:39f0113 gratis:34ad72b`, then `bench/report.py`. 4 CPUs, everything on one machine.
+- **What it shows.**
+  - Gratis v2 is as fast a claim store as Redis here; in-memory saves about 4 ms at p50 by skipping the network hop.
+  - **p99 is the same for every store**, so the claim store isn't what sets it. Every payment moves money between the same 4 demo accounts, so settlements queue on those 4 row locks (Day 16's ordered locking). More accounts would spread that.
+  - **Gratis v1 doesn't crash, it ignores `NX`.** The plan expected "N/A, it crashes". With the lease the claim is `SET … 1 PX 30000 NX`; v1 reads `PX 30000`, never looks at the trailing `NX`, and answers `OK` every time (checked by hand: two such SETs both answer OK and the second overwrites the first). So every copy "won" its claim, went all the way to settlement, and only the ledger's unique keys stopped the 1,000 duplicates. That's the high p50. With `NX` first, v1 answers "not an integer", the Day 0 failure.
+  - Outcomes are counted from `GET /api/ledger/summary`, not from replies.
+- **Caveat.** Throughput rises from run 1 to run 5 for every store, even after 3 warm-ups, so the min–max spreads are wide; the drift is the same for all four, so the comparison holds, but the absolute numbers aren't settled.
+- **Built.** `upi.mesh.sim.phones` / `upi.mesh.sim.bridges` (defaults 5 and 1), `Storm` as a reconnect storm (bridges at a starting line, every request timed), `GET /api/ledger/summary`, `bench/reconnect-storm.sh` and `bench/report.py`.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** See how ingest behaves when hundreds of bridges come online at once.
 - **Built.**
@@ -195,7 +251,6 @@ The Fineract additions are small and live inside their days. If one of them sque
 
 | Question | Needed by |
 |---|---|
-| Property name for the claim store | Day 15 |
 | Who carries the loss beyond the allowance | Day 19 |
 | Model format for the on-phone receiver model | Day 23 |
 | Which LLM for the investigator | Day 25 |

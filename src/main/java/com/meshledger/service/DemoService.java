@@ -2,11 +2,8 @@ package com.meshledger.service;
 
 import com.meshledger.crypto.HybridCryptoService;
 import com.meshledger.crypto.ServerKeyHolder;
-import com.meshledger.model.Account;
-import com.meshledger.model.AccountRepository;
 import com.meshledger.model.MeshPacket;
 import com.meshledger.model.PaymentInstruction;
-import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,33 +11,23 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 
 /**
  * Helper service that:
- *   - seeds demo accounts on startup
  *   - simulates "sender phone creates an encrypted packet" flow
  */
 @Service
 public class DemoService {
 
+    @Autowired private Clock clock;
+
     private static final Logger log = LoggerFactory.getLogger(DemoService.class);
 
-    @Autowired private AccountRepository accounts;
     @Autowired private HybridCryptoService crypto;
     @Autowired private ServerKeyHolder serverKey;
-
-    @PostConstruct
-    public void seedAccounts() {
-        if (accounts.count() == 0) {
-            accounts.save(new Account("alice@demo", "Alice",   new BigDecimal("5000.00")));
-            accounts.save(new Account("bob@demo",   "Bob",     new BigDecimal("1000.00")));
-            accounts.save(new Account("carol@demo", "Carol",   new BigDecimal("2500.00")));
-            accounts.save(new Account("dave@demo",  "Dave",    new BigDecimal("500.00")));
-            log.info("Seeded 4 demo accounts");
-        }
-    }
 
     /**
      * Simulates the sender's phone:
@@ -60,7 +47,7 @@ public class DemoService {
                 amount,
                 sha256Hex(pin),
                 UUID.randomUUID().toString(),       // nonce — guarantees uniqueness
-                Instant.now().toEpochMilli()        // signedAt — for freshness check
+                Instant.now(clock).toEpochMilli()        // signedAt — for freshness check
         );
 
         String ciphertext = crypto.encrypt(instruction, serverKey.getPublicKey());
@@ -68,7 +55,7 @@ public class DemoService {
         MeshPacket packet = new MeshPacket();
         packet.setPacketId(UUID.randomUUID().toString());
         packet.setTtl(ttl);
-        packet.setCreatedAt(Instant.now().toEpochMilli());
+        packet.setCreatedAt(Instant.now(clock).toEpochMilli());
         packet.setCiphertext(ciphertext);
         return packet;
     }

@@ -4,10 +4,10 @@ package com.meshledger.service;
 public enum Reason {
     /** The sender's balance is below the amount. */
     INSUFFICIENT_FUNDS,
-    /** The ciphertext isn't Base64, or isn't the canonical spelling of its bytes. */
-    BAD_ENCODING,
     /** The ciphertext doesn't open with the server's key: tampered, truncated or junk. */
     DECRYPTION_FAILED,
+    /** The ciphertext isn't in canonical Base64, so it can't be fingerprinted safely. */
+    BAD_ENCODING,
     /** Signed longer ago than the freshness window allows. */
     STALE_PACKET,
     /** Signed more than the allowed clock skew in the future. */
@@ -20,6 +20,8 @@ public enum Reason {
     BAD_NONCE,
     /** The ledger already has this payment: same fingerprint, or same sender and nonce. */
     ALREADY_IN_LEDGER,
+    /** For a {@link Outcome#DUPLICATE}: the first copy is still being handled, so there is no answer yet. */
+    IN_PROGRESS,
     /** Anything not foreseen. */
     INTERNAL_ERROR
 }
