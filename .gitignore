@@ -8,3 +8,4 @@ target/
 .DS_Store
 .impeccable/
 deploy/server-key.pem
+bench/results/

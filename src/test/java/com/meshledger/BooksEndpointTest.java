@@ -23,4 +23,12 @@ class BooksEndpointTest {
                 .andExpect(jsonPath("$.totalOpened").value(9000.00))
                 .andExpect(jsonPath("$.problems").isEmpty());
     }
+
+    @Test
+    void theLedgerSummaryCountsRowsByStatus() throws Exception {
+        mvc.perform(get("/api/ledger/summary"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settled").isNumber())
+                .andExpect(jsonPath("$.rejected").isNumber());
+    }
 }

@@ -3,6 +3,8 @@ package com.meshledger.service;
 import com.meshledger.model.MeshPacket;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -26,17 +28,33 @@ public class MeshSimulatorService {
 
     private final Map<String, VirtualDevice> devices = new ConcurrentHashMap<>();
 
+    /** The demo's mesh: 5 phones, 1 of them a bridge. */
     public MeshSimulatorService() {
-        // Default scenario: 4 offline phones in a basement, 1 phone outside with 4G
-        seedDefaultDevices();
+        this(5, 1);
     }
 
-    private void seedDefaultDevices() {
-        devices.put("phone-alice",   new VirtualDevice("phone-alice",   false));
-        devices.put("phone-stranger1", new VirtualDevice("phone-stranger1", false));
-        devices.put("phone-stranger2", new VirtualDevice("phone-stranger2", false));
-        devices.put("phone-stranger3", new VirtualDevice("phone-stranger3", false));
-        devices.put("phone-bridge",  new VirtualDevice("phone-bridge",  true));
+    /**
+     * A mesh of {@code phones} phones, of which {@code bridges} have internet
+     * (upi.mesh.sim.phones and upi.mesh.sim.bridges). The defaults, 5 and 1,
+     * give the demo's devices: phone-alice, phone-stranger1..3, phone-bridge.
+     * More bridges are phone-bridge2, phone-bridge3, ...; more offline phones
+     * are phone-stranger4, 5, ...
+     */
+    @Autowired
+    public MeshSimulatorService(@Value("${upi.mesh.sim.phones:5}") int phones,
+                                @Value("${upi.mesh.sim.bridges:1}") int bridges) {
+        if (phones < 2 || bridges < 1 || bridges >= phones) {
+            throw new IllegalArgumentException("need at least 2 phones, and 1 to phones-1 bridges: " + phones + ", " + bridges);
+        }
+        devices.put("phone-alice", new VirtualDevice("phone-alice", false));
+        for (int i = 1; i < phones - bridges; i++) {
+            devices.put("phone-stranger" + i, new VirtualDevice("phone-stranger" + i, false));
+        }
+        for (int i = 1; i <= bridges; i++) {
+            String id = i == 1 ? "phone-bridge" : "phone-bridge" + i;
+            devices.put(id, new VirtualDevice(id, true));
+        }
+        log.info("Mesh simulator: {} phones, {} with internet", phones, bridges);
     }
 
     public Collection<VirtualDevice> getDevices() {

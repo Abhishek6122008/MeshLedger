@@ -176,6 +176,16 @@ public class ApiController {
     }
 
     /**
+     * How many payments the ledger holds, by status. Benchmarks count outcomes
+     * here rather than from HTTP replies, which a timeout or a retry can skew.
+     */
+    @GetMapping("/ledger/summary")
+    public Map<String, Long> ledgerSummary() {
+        return Map.of("settled", txRepo.countByStatus(Transaction.Status.SETTLED),
+                "rejected", txRepo.countByStatus(Transaction.Status.REJECTED));
+    }
+
+    /**
      * Do the books balance? 200 with the totals if they do, 409 with the
      * problems if they don't, so a script can just check the status.
      */
