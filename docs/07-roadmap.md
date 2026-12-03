@@ -131,7 +131,27 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - Retry on lock conflicts ([2](06-fineract-lessons.md#2-retry-when-two-writes-collide)).
 - **Changed from the plan.** Kafka makes settlement asynchronous, so the bridge no longer gets a transaction id straight away. It sits behind a profile, and the default stays synchronous, so today's tests keep their meaning.
 
-### Day 18: a reconnect storm
+### Day 18 (Done): a reconnect storm
+
+- **Result.** 200 bridges come online at once; 500 payments, each carried by 3 of them (1,500 deliveries). One server on Postgres, a fresh ledger per claim store, 3 warm-up storms, then 5 runs. Median (min–max):
+
+  | Claim store | Deliveries/s | p50 ms | p99 ms | Ledger rows = payments | Books |
+  |---|---|---|---|---|---|
+  | In-memory | 743 (669–858) | 9.2 (8.9–10.2) | 1,281 (1,042–1,388) | yes, all 5 | balanced |
+  | `redis:8.2.2` | 701 (600–801) | 13.5 (12.2–19.7) | 1,347 (1,121–1,433) | yes, all 5 | balanced |
+  | Gratis v2 (`34ad72b`) | 686 (609–796) | 13.0 (11.5–17.6) | 1,345 (1,032–1,482) | yes, all 5 | balanced |
+  | Gratis v1 (`39f0113`) | 537 (432–564) | 309.8 (259.9–409.4) | 875 (721–1,089) | yes, all 5 | balanced, but its claims don't work (below) |
+
+  Command: `bench/reconnect-storm.sh memory redis gratis:39f0113 gratis:34ad72b`, then `bench/report.py`. 4 CPUs, everything on one machine.
+- **What it shows.**
+  - Gratis v2 is as fast a claim store as Redis here; in-memory saves about 4 ms at p50 by skipping the network hop.
+  - **p99 is the same for every store**, so the claim store isn't what sets it. Every payment moves money between the same 4 demo accounts, so settlements queue on those 4 row locks (Day 16's ordered locking). More accounts would spread that.
+  - **Gratis v1 doesn't crash, it ignores `NX`.** The plan expected "N/A, it crashes". With the lease the claim is `SET … 1 PX 30000 NX`; v1 reads `PX 30000`, never looks at the trailing `NX`, and answers `OK` every time (checked by hand: two such SETs both answer OK and the second overwrites the first). So every copy "won" its claim, went all the way to settlement, and only the ledger's unique keys stopped the 1,000 duplicates. That's the high p50. With `NX` first, v1 answers "not an integer", the Day 0 failure.
+  - Outcomes are counted from `GET /api/ledger/summary`, not from replies.
+- **Caveat.** Throughput rises from run 1 to run 5 for every store, even after 3 warm-ups, so the min–max spreads are wide; the drift is the same for all four, so the comparison holds, but the absolute numbers aren't settled.
+- **Built.** `upi.mesh.sim.phones` / `upi.mesh.sim.bridges` (defaults 5 and 1), `Storm` as a reconnect storm (bridges at a starting line, every request timed), `GET /api/ledger/summary`, `bench/reconnect-storm.sh` and `bench/report.py`.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** See how ingest behaves when hundreds of bridges come online at once.
 - **Built.**
