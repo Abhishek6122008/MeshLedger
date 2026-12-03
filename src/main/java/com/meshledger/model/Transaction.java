@@ -9,11 +9,13 @@ import java.time.Instant;
  * Permanent record of every settled transaction. Once written, never modified.
  * The packetHash is the idempotency key — uniqueness is enforced at the DB level
  * as a defense-in-depth fallback if the Redis-style cache layer ever fails.
+ * (sender, nonce) is unique too: the same payment sealed twice has two different
+ * ciphertexts, so two fingerprints, but still only one nonce.
  */
 @Entity
 @Table(name = "transactions",
         indexes = { @Index(name = "idx_packet_hash", columnList = "packetHash", unique = true) },
-        uniqueConstraints = { @UniqueConstraint(name = "uk_sender_nonce", columnNames = { "senderVpa", "nonce" }) })
+        uniqueConstraints = { @UniqueConstraint(name = "uk_sender_nonce", columnNames = {"senderVpa", "nonce"}) })
 public class Transaction {
 
     @Id
@@ -29,10 +31,8 @@ public class Transaction {
     @Column(nullable = false)
     private String receiverVpa;
 
-    // The sender's id for this payment. The same payment sealed twice has two ciphertexts, so two fingerprints, but
-    // one (sender, nonce): this pair being unique is what stops it settling twice.
     @Column(nullable = false, length = 64)
-    private String nonce;
+    private String nonce; // The sender's one-time id for this payment
 
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
@@ -63,14 +63,14 @@ public class Transaction {
     public String getPacketHash() { return packetHash; }
     public void setPacketHash(String packetHash) { this.packetHash = packetHash; }
 
-    public String getNonce() { return nonce; }
-    public void setNonce(String nonce) { this.nonce = nonce; }
-
     public String getSenderVpa() { return senderVpa; }
     public void setSenderVpa(String senderVpa) { this.senderVpa = senderVpa; }
 
     public String getReceiverVpa() { return receiverVpa; }
     public void setReceiverVpa(String receiverVpa) { this.receiverVpa = receiverVpa; }
+
+    public String getNonce() { return nonce; }
+    public void setNonce(String nonce) { this.nonce = nonce; }
 
     public BigDecimal getAmount() { return amount; }
     public void setAmount(BigDecimal amount) { this.amount = amount; }

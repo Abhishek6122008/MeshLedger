@@ -20,7 +20,7 @@ import java.time.Instant;
  * Orchestrates the full server-side pipeline for one inbound packet from a
  * bridge node:
  *
- *   1. Hash the ciphertext's bytes (refusing non-canonical Base64).
+ *   1. Decode the ciphertext (canonical Base64 only) and hash the bytes.
  *   2. Try to claim that hash via the idempotency cache.
  *      - If already claimed: this is a duplicate. Drop it.
  *   3. Decrypt the ciphertext with the server's private key.
@@ -50,13 +50,14 @@ public class BridgeIngestionService {
 
     public IngestResult ingest(MeshPacket packet, String bridgeNodeId, int hopCount) {
         try {
-            String packetHash;
+            byte[] sealed;
             try {
-                packetHash = crypto.hashCiphertext(packet.getCiphertext());
-            } catch (HybridCryptoService.NonCanonicalEncodingException e) {
+                sealed = crypto.decodeCanonical(packet.getCiphertext());
+            } catch (IllegalArgumentException e) {
                 log.warn("Packet from bridge {} refused: {}", bridgeNodeId, e.getMessage());
-                return IngestResult.invalid("?", Reason.BAD_ENCODING);
+                return IngestResult.invalid(null, Reason.BAD_ENCODING);
             }
+            String packetHash = crypto.fingerprint(sealed);
 
             // ---- Idempotency gate ----
             if (!idempotency.claim(packetHash)) {
@@ -67,7 +68,7 @@ public class BridgeIngestionService {
 
             IngestResult result;
             try {
-                result = process(packet, packetHash, bridgeNodeId, hopCount);
+                result = process(sealed, packetHash, bridgeNodeId, hopCount);
             } catch (RuntimeException e) {
                 // No answer to keep: let the next copy of this packet try again now, not after the lease.
                 log.error("Packet {} failed, claim released: {}", packetHash.substring(0, 12) + "...", e.getMessage(), e);
@@ -90,11 +91,11 @@ public class BridgeIngestionService {
     }
 
     // Everything after a won claim. Every return here is final, so its answer is recorded for duplicates.
-    private IngestResult process(MeshPacket packet, String packetHash, String bridgeNodeId, int hopCount) {
+    private IngestResult process(byte[] sealed, String packetHash, String bridgeNodeId, int hopCount) {
         // ---- Decrypt ----
         PaymentInstruction instruction;
         try {
-            instruction = crypto.decrypt(packet.getCiphertext());
+            instruction = crypto.decrypt(sealed);
         } catch (Exception e) {
             log.warn("Decryption failed for packet {}: {}",
                     packetHash.substring(0, 12) + "...", e.getMessage());
@@ -117,9 +118,9 @@ public class BridgeIngestionService {
         try {
             tx = settleWithRetry(instruction, packetHash, bridgeNodeId, hopCount);
         } catch (SettlementService.AlreadyBooked | DataIntegrityViolationException e) {
-            // Same (sender, nonce) as a booked payment: the same payment sealed again, or one racing it.
-            log.info("Packet {} repeats a booked payment — dropped", packetHash.substring(0, 12) + "...");
-            return IngestResult.duplicate(packetHash);
+            // The ledger's unique keys are the last line: the same payment sealed again, or one racing it.
+            log.info("Packet {} is already in the ledger", packetHash.substring(0, 12) + "...");
+            return new IngestResult(Outcome.DUPLICATE, packetHash, Reason.ALREADY_IN_LEDGER, null, null);
         } catch (InvalidPaymentException e) {
             log.warn("Packet {} refused: {}", packetHash.substring(0, 12) + "...", e.getMessage());
             return IngestResult.invalid(packetHash, e.reason());

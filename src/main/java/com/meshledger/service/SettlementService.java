@@ -51,10 +51,11 @@ public class SettlementService {
 
         BigDecimal amount = instruction.getAmount();
         checkAmount(amount);
-
-        if (instruction.getNonce() == null || instruction.getNonce().isBlank() || instruction.getNonce().length() > 64) {
-            throw new InvalidPaymentException(Reason.INVALID_NONCE, "Payment has no usable nonce");
+        String nonce = instruction.getNonce();
+        if (nonce == null || nonce.isBlank() || nonce.length() > 64) {
+            throw new InvalidPaymentException(Reason.BAD_NONCE, "Nonce missing or longer than 64 characters");
         }
+
 
         // Lock both rows first, in VPA order, so concurrent payments between the same accounts wait their turn.
         Map<String, Account> locked = new HashMap<>();
@@ -90,6 +91,7 @@ public class SettlementService {
         tx.setNonce(instruction.getNonce());
         tx.setSenderVpa(instruction.getSenderVpa());
         tx.setReceiverVpa(instruction.getReceiverVpa());
+        tx.setNonce(instruction.getNonce());
         tx.setAmount(amount);
         tx.setSignedAt(Instant.ofEpochMilli(instruction.getSignedAt()));
         tx.setSettledAt(Instant.now(clock));
@@ -137,6 +139,7 @@ public class SettlementService {
         tx.setNonce(instruction.getNonce());
         tx.setSenderVpa(instruction.getSenderVpa());
         tx.setReceiverVpa(instruction.getReceiverVpa());
+        tx.setNonce(instruction.getNonce());
         tx.setAmount(instruction.getAmount());
         tx.setSignedAt(Instant.ofEpochMilli(instruction.getSignedAt()));
         tx.setSettledAt(Instant.now(clock));

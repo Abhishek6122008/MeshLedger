@@ -63,7 +63,7 @@ class OutcomesTest {
                 null, System.currentTimeMillis()));
         IngestResult r = bridge.ingest(p, "bridge-a", 1);
         assertEquals(Outcome.INVALID, r.outcome());
-        assertEquals(Reason.INVALID_NONCE, r.reason());
+        assertEquals(Reason.BAD_NONCE, r.reason());
     }
 
     // Fineract lesson 1: the claim remembers its answer, and a duplicate is told what the original got.

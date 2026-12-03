@@ -87,7 +87,7 @@ class LeaseTest {
     @Test
     void aClaimWhoseHolderDiedLapsesAfterTheLease() throws Exception {
         MeshPacket p = packet();
-        assertEquals(true, claims.claim(crypto.hashCiphertext(p.getCiphertext()))); // claimed, then the holder "dies"
+        assertEquals(true, claims.claim(crypto.fingerprint(crypto.decodeCanonical(p.getCiphertext())))); // claimed, then the holder "dies"
 
         IngestResult meanwhile = bridge.ingest(p, "bridge-a", 1);
         assertEquals(Outcome.DUPLICATE, meanwhile.outcome());

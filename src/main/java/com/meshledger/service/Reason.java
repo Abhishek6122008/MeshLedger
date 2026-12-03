@@ -16,8 +16,10 @@ public enum Reason {
     UNKNOWN_ACCOUNT,
     /** Not a payable amount: zero or less, more than 2 decimal places, or over the per-payment limit. */
     BAD_AMOUNT,
-    /** The payment carries no usable nonce, so the ledger can't tell it from a repeat. */
-    INVALID_NONCE,
+    /** A nonce longer than 64 characters, or none at all. */
+    BAD_NONCE,
+    /** The ledger already has this payment: same fingerprint, or same sender and nonce. */
+    ALREADY_IN_LEDGER,
     /** For a {@link Outcome#DUPLICATE}: the first copy is still being handled, so there is no answer yet. */
     IN_PROGRESS,
     /** Anything not foreseen. */

@@ -93,8 +93,11 @@ public class HybridCryptoService {
      * truncated input — this throws.
      */
     public PaymentInstruction decrypt(String base64Ciphertext) throws Exception {
-        byte[] all = Base64.getDecoder().decode(base64Ciphertext);
+        return decrypt(Base64.getDecoder().decode(base64Ciphertext));
+    }
 
+    /** Decrypt the sealed bytes (already decoded from Base64). */
+    public PaymentInstruction decrypt(byte[] all) throws Exception {
         if (all.length < RSA_ENCRYPTED_KEY_BYTES + GCM_IV_BYTES + GCM_TAG_BITS / 8) {
             throw new IllegalArgumentException("Ciphertext too short");
         }
@@ -126,46 +129,38 @@ public class HybridCryptoService {
     }
 
     /**
-     * SHA-256 of the ciphertext's bytes. THIS is the idempotency key.
+     * The sealed bytes behind a Base64 ciphertext, refusing any spelling but the canonical one.
      *
-     * Why ciphertext and not packetId? Because intermediates can rewrite packetId
-     * but cannot forge a valid ciphertext for a different payload.
+     * Java's decoder accepts more than one spelling of the same bytes: padding may be left out, and the unused low
+     * bits of the last character are ignored. v1 fingerprinted the text, so a re-spelled copy of a packet got a new
+     * fingerprint and settled a second time (Day 0). Only the spelling the encoder itself produces is accepted.
      *
-     * Why the decoded bytes, and only canonical Base64? The same bytes have more
-     * than one Base64 spelling (padding left off, unused low bits set in the
-     * last character). Hashing the text let a relay re-spell a packet, get a new
-     * fingerprint, and have the same payment settle twice. Now a spelling other
-     * than the one the encoder writes is refused, and the bytes are hashed.
+     * @throws IllegalArgumentException if the text isn't Base64, or isn't the canonical spelling of its bytes
      */
-    public String hashCiphertext(String base64Ciphertext) throws Exception {
-        byte[] bytes = decodeCanonical(base64Ciphertext);
+    public byte[] decodeCanonical(String base64Ciphertext) {
+        if (base64Ciphertext == null) throw new IllegalArgumentException("no ciphertext");
+        byte[] sealed = Base64.getDecoder().decode(base64Ciphertext);
+        if (!Base64.getEncoder().encodeToString(sealed).equals(base64Ciphertext)) {
+            throw new IllegalArgumentException("not the canonical Base64 spelling of its bytes");
+        }
+        return sealed;
+    }
+
+    /**
+     * SHA-256 of the sealed bytes, as hex. THIS is the idempotency key.
+     *
+     * Why the ciphertext and not packetId? Because intermediates can rewrite packetId
+     * but cannot forge a valid ciphertext for a different payload. Two delivered
+     * copies of the same packet have identical ciphertexts, hence identical hashes.
+     * It hashes the bytes, not their Base64 text, so the spelling can never matter.
+     */
+    public String fingerprint(byte[] sealed) throws Exception {
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-        byte[] hash = sha256.digest(bytes);
+        byte[] hash = sha256.digest(sealed);
         StringBuilder hex = new StringBuilder();
         for (byte b : hash) {
             hex.append(String.format("%02x", b));
         }
         return hex.toString();
-    }
-
-    /** Decodes Base64, refusing any spelling the standard encoder would not produce. */
-    static byte[] decodeCanonical(String base64) {
-        byte[] bytes;
-        try {
-            bytes = Base64.getDecoder().decode(base64);
-        } catch (IllegalArgumentException e) {
-            throw new NonCanonicalEncodingException("not Base64");
-        }
-        if (!Base64.getEncoder().encodeToString(bytes).equals(base64)) {
-            throw new NonCanonicalEncodingException("non-canonical Base64");
-        }
-        return bytes;
-    }
-
-    /** The ciphertext is not in canonical Base64, so it has no fingerprint. */
-    public static class NonCanonicalEncodingException extends IllegalArgumentException {
-        public NonCanonicalEncodingException(String message) {
-            super(message);
-        }
     }
 }
