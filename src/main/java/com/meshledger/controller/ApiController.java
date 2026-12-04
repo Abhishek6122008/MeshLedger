@@ -31,6 +31,7 @@ public class ApiController {
     @Autowired private TransactionRepository txRepo;
     @Autowired private IdempotencyStore idempotency;
     @Autowired private BooksCheck books;
+    @Autowired private DeviceService devices;
 
     // ------------------------------------------------------------------ key
 
@@ -161,6 +162,21 @@ public class ApiController {
 
         BridgeIngestionService.IngestResult r = bridge.ingest(packet, bridgeNodeId, hopCount);
         return ResponseEntity.ok(r);
+    }
+
+    // -------------------------------------------------------------- devices
+
+    public record RegisterDevice(String deviceId, String accountVpa, String publicKey) {}
+
+    /** A phone registers its Ed25519 public key for the account it pays from. 400 with the reason if refused. */
+    @PostMapping("/device/register")
+    public ResponseEntity<?> registerDevice(@RequestBody RegisterDevice req) {
+        try {
+            var d = devices.register(req.deviceId(), req.accountVpa(), req.publicKey());
+            return ResponseEntity.ok(Map.of("deviceId", d.getDeviceId(), "accountVpa", d.getAccountVpa()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 
     // ------------------------------------------------------------- accounts

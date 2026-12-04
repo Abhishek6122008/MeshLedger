@@ -1,0 +1,12 @@
+databaseChangeLog:
+  - changeSet:
+      id: 005-devices
+      author: abhishek
+      changes:
+        - createTable:
+            tableName: devices
+            columns:
+              - column: { name: device_id, type: VARCHAR(64), constraints: { primaryKey: true, nullable: false } }
+              - column: { name: account_vpa, type: VARCHAR(255), constraints: { nullable: false, foreignKeyName: fk_device_account, references: accounts(vpa) } }
+              - column: { name: public_key, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: registered_at, type: "TIMESTAMP WITH TIME ZONE", constraints: { nullable: false } }
