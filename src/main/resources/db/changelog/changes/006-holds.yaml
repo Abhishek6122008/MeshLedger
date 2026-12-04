@@ -1,0 +1,28 @@
+databaseChangeLog:
+  - changeSet:
+      id: 006-holds
+      author: abhishek
+      changes:
+        - createTable:
+            tableName: holds
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: device_id, type: VARCHAR(64), constraints: { nullable: false, foreignKeyName: fk_hold_device, references: devices(device_id) } }
+              - column: { name: account_vpa, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: seq, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: amount, type: "NUMERIC(19, 2)", constraints: { nullable: false } }
+              - column: { name: used, type: "NUMERIC(19, 2)", constraints: { nullable: false } }
+              - column: { name: placed_at, type: "TIMESTAMP WITH TIME ZONE", constraints: { nullable: false } }
+              - column: { name: valid_until, type: "TIMESTAMP WITH TIME ZONE", constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(8), constraints: { nullable: false } }
+              - column: { name: version, type: BIGINT }
+        - addUniqueConstraint:
+            tableName: holds
+            columnNames: device_id, seq
+            constraintName: uk_hold_device_seq
+        - createIndex:
+            tableName: holds
+            indexName: idx_hold_account_status
+            columns:
+              - column: { name: account_vpa }
+              - column: { name: status }

@@ -2,6 +2,7 @@ package com.meshledger.service;
 
 import com.meshledger.model.Account;
 import com.meshledger.model.AccountRepository;
+import com.meshledger.model.HoldRepository;
 import com.meshledger.model.JournalEntry;
 import com.meshledger.model.JournalRepository;
 import com.meshledger.model.PaymentInstruction;
@@ -41,6 +42,7 @@ public class SettlementService {
     @Autowired private AccountRepository accounts;
     @Autowired private TransactionRepository transactions;
     @Autowired private JournalRepository journal;
+    @Autowired private HoldRepository holds;
 
     @Value("${upi.mesh.max-payment-amount:10000.00}")
     private BigDecimal maxAmount;
@@ -75,9 +77,11 @@ public class SettlementService {
             throw new AlreadyBooked();
         }
 
-        if (sender.getBalance().compareTo(amount) < 0) {
-            log.warn("Insufficient balance: {} has ₹{}, tried to send ₹{}",
-                    sender.getVpa(), sender.getBalance(), amount);
+        // Online spending can't touch money reserved for a device's offline allowance (Fineract lesson 8).
+        BigDecimal withdrawable = sender.getBalance().subtract(holds.reserved(sender.getVpa()));
+        if (withdrawable.compareTo(amount) < 0) {
+            log.warn("Insufficient funds: {} can spend ₹{} (balance ₹{}), tried to send ₹{}",
+                    sender.getVpa(), withdrawable, sender.getBalance(), amount);
             return recordRejected(instruction, packetHash, bridgeNodeId, hopCount);
         }
 

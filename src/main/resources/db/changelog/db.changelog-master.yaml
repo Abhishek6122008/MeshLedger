@@ -11,3 +11,5 @@ databaseChangeLog:
       file: db/changelog/changes/004-demo-accounts.yaml
   - include:
       file: db/changelog/changes/005-devices.yaml
+  - include:
+      file: db/changelog/changes/006-holds.yaml
