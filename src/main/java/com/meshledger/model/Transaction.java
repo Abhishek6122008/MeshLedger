@@ -55,6 +55,13 @@ public class Transaction {
 
     public enum Status { SETTLED, REJECTED }
 
+    // Why a REJECTED row was refused, for the answer to the bridge. Not stored: the row's status is the record.
+    @Transient
+    private com.meshledger.service.Reason rejectReason;
+
+    public com.meshledger.service.Reason getRejectReason() { return rejectReason; }
+    public void setRejectReason(com.meshledger.service.Reason rejectReason) { this.rejectReason = rejectReason; }
+
     public Transaction() {}
 
     public Long getId() { return id; }

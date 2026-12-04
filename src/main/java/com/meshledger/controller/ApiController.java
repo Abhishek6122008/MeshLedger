@@ -31,6 +31,8 @@ public class ApiController {
     @Autowired private TransactionRepository txRepo;
     @Autowired private IdempotencyStore idempotency;
     @Autowired private BooksCheck books;
+    @Autowired private DeviceService devices;
+    @Autowired private AllowanceService allowances;
 
     // ------------------------------------------------------------------ key
 
@@ -161,6 +163,37 @@ public class ApiController {
 
         BridgeIngestionService.IngestResult r = bridge.ingest(packet, bridgeNodeId, hopCount);
         return ResponseEntity.ok(r);
+    }
+
+    // -------------------------------------------------------------- devices
+
+    public record RegisterDevice(String deviceId, String accountVpa, String publicKey) {}
+
+    /** A phone registers its Ed25519 public key for the account it pays from. 400 with the reason if refused. */
+    @PostMapping("/device/register")
+    public ResponseEntity<?> registerDevice(@RequestBody RegisterDevice req) {
+        try {
+            var d = devices.register(req.deviceId(), req.accountVpa(), req.publicKey());
+            return ResponseEntity.ok(Map.of("deviceId", d.getDeviceId(), "accountVpa", d.getAccountVpa()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    public record SyncRequest(String deviceId, java.math.BigDecimal allowance, long requestedAt, String signature) {}
+
+    /**
+     * A device asks for an offline allowance: the server holds that much and
+     * returns the hold as a snapshot signed with the server key. The request is
+     * signed by the device over Allowance.syncRequest(...).
+     */
+    @PostMapping("/device/sync")
+    public ResponseEntity<?> sync(@RequestBody SyncRequest req) {
+        try {
+            return ResponseEntity.ok(allowances.sync(req.deviceId(), req.allowance(), req.requestedAt(), req.signature()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 
     // ------------------------------------------------------------- accounts
