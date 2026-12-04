@@ -162,7 +162,22 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - 5 runs each, reporting median and spread, with the exact commands.
   - Outcomes are counted **from the ledger**, not from HTTP replies.
 
-### Day 19: signed allowances and device keys
+### Day 19 (Done): signed allowances and device keys
+
+- **Built.**
+  - A device registry (`POST /api/device/register`): each phone's Ed25519 public key, for one account.
+  - Holds, one row each (device, seq, amount, used, valid until, ACTIVE/RELEASED). Online spending checks **withdrawable = balance − what active holds have left**.
+  - `POST /api/device/sync`: releases the device's previous hold, holds the new allowance (capped at what's withdrawable), and returns the snapshot `{device, account, device key, allowance, seq, validUntil}` signed with the shared server key. The request must be signed by the device and under 5 minutes old.
+  - Device-signed payments, settled **from their hold**: the device must be the sender's own, the Ed25519 signature must cover every field that moves money, the hold must exist, and the payment must have been signed while the hold was valid. Beyond the hold, `REJECTED / OVER_ALLOWANCE`.
+  - `ValueDates`, the one place that decides how far back is allowed (lesson 9): future-dated is refused for all; unsigned demo payments keep the 24 h window; a device payment only has to be signed inside its hold, however late it arrives.
+  - `OfflineVerifier`, the receiver's check with no network: the server signed the snapshot, the device signed the payment, it's against that hold, the hold is live, and it fits in the allowance with what this receiver already took.
+  - The nightly close of business (00:30 IST): releases expired holds and checks the books.
+- **Proven.** `DeviceRegistryTest` (signature checks), `HoldTest` (withdrawable = balance − holds), `SyncTest`, `OfflinePaymentTest` (signed outside the hold is refused; signed inside but arriving 30 h later settles), `OfflineVerifierTest`, `CloseOfBusinessTest` (expiry with a moved clock).
+- **Found on the way.** A payment signed in the same millisecond as its sync looked earlier than its hold (milliseconds vs microseconds); the hold window now compares in milliseconds.
+- **The open question.** Built with the draft answer: beyond the allowance the payment is refused and **the receiver carries the loss**, as in v1. The receiver's own check stops this for one receiver; a sender paying two receivers from one hold is only caught at the server. Say if you want it the other way.
+- **Not done.** Sync and register have no authentication beyond the device signature on sync; journal lines don't yet store the value date separately from the booking date.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** A receiver can check offline that a payment is backed by real, reserved money.
 - **Built.**
