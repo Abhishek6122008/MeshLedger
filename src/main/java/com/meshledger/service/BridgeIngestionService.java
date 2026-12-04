@@ -38,9 +38,8 @@ public class BridgeIngestionService {
     @Autowired private HybridCryptoService crypto;
     @Autowired private IdempotencyStore idempotency;
     @Autowired private SettlementService settlement;
+    @Autowired private ValueDates valueDates;
 
-    @Value("${upi.mesh.packet-max-age-seconds:86400}")
-    private long maxAgeSeconds;
 
     @Value("${upi.mesh.settle-attempts:3}")
     private int settleAttempts;
@@ -102,15 +101,11 @@ public class BridgeIngestionService {
             return IngestResult.invalid(packetHash, Reason.DECRYPTION_FAILED);
         }
 
-        // ---- Freshness check (replay protection) ----
-        long ageSeconds = (Instant.now(clock).toEpochMilli() - instruction.getSignedAt()) / 1000;
-        if (ageSeconds > maxAgeSeconds) {
-            log.warn("Packet {} too old ({}s), rejected",
-                    packetHash.substring(0, 12) + "...", ageSeconds);
-            return IngestResult.invalid(packetHash, Reason.STALE_PACKET);
-        }
-        if (ageSeconds < -300) { // small clock-skew tolerance
-            return IngestResult.invalid(packetHash, Reason.FUTURE_DATED);
+        // ---- Value date (replay protection, Fineract lesson 9) ----
+        Reason dated = valueDates.check(instruction);
+        if (dated != null) {
+            log.warn("Packet {} refused by its value date: {}", packetHash.substring(0, 12) + "...", dated);
+            return IngestResult.invalid(packetHash, dated);
         }
 
         // ---- Settle ----
@@ -126,7 +121,8 @@ public class BridgeIngestionService {
             return IngestResult.invalid(packetHash, e.reason());
         }
         if (tx.getStatus() == Transaction.Status.REJECTED) {
-            return IngestResult.rejected(packetHash, Reason.INSUFFICIENT_FUNDS, tx);
+            return IngestResult.rejected(packetHash,
+                    tx.getRejectReason() != null ? tx.getRejectReason() : Reason.INSUFFICIENT_FUNDS, tx);
         }
         return IngestResult.settled(packetHash, tx);
     }

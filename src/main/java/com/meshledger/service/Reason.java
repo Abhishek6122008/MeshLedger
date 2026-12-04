@@ -22,6 +22,14 @@ public enum Reason {
     ALREADY_IN_LEDGER,
     /** For a {@link Outcome#DUPLICATE}: the first copy is still being handled, so there is no answer yet. */
     IN_PROGRESS,
+    /** A device-signed payment whose signature doesn't check out with the device's key, or a device that isn't the sender's. */
+    BAD_SIGNATURE,
+    /** A device-signed payment naming a hold the server never placed for that device. */
+    NO_SUCH_HOLD,
+    /** Signed when its hold wasn't valid: before it was placed or after it ran out (value date, Fineract lesson 9). */
+    SIGNED_OUTSIDE_HOLD,
+    /** More than what the hold had left. Recorded as REJECTED; the receiver carries the loss, as in v1. */
+    OVER_ALLOWANCE,
     /** Anything not foreseen. */
     INTERNAL_ERROR
 }

@@ -2,6 +2,10 @@ package com.meshledger.service;
 
 import com.meshledger.model.Account;
 import com.meshledger.model.AccountRepository;
+import com.meshledger.crypto.DeviceKeys;
+import com.meshledger.model.Device;
+import com.meshledger.model.DeviceRepository;
+import com.meshledger.model.Hold;
 import com.meshledger.model.HoldRepository;
 import com.meshledger.model.JournalEntry;
 import com.meshledger.model.JournalRepository;
@@ -43,6 +47,8 @@ public class SettlementService {
     @Autowired private TransactionRepository transactions;
     @Autowired private JournalRepository journal;
     @Autowired private HoldRepository holds;
+    @Autowired private DeviceRepository devices;
+    @Autowired private ValueDates valueDates;
 
     @Value("${upi.mesh.max-payment-amount:10000.00}")
     private BigDecimal maxAmount;
@@ -77,12 +83,27 @@ public class SettlementService {
             throw new AlreadyBooked();
         }
 
-        // Online spending can't touch money reserved for a device's offline allowance (Fineract lesson 8).
-        BigDecimal withdrawable = sender.getBalance().subtract(holds.reserved(sender.getVpa()));
-        if (withdrawable.compareTo(amount) < 0) {
-            log.warn("Insufficient funds: {} can spend ₹{} (balance ₹{}), tried to send ₹{}",
-                    sender.getVpa(), withdrawable, sender.getBalance(), amount);
-            return recordRejected(instruction, packetHash, bridgeNodeId, hopCount);
+        if (instruction.deviceSigned()) {
+            // Offline: the money comes out of the device's hold, which reserved it for exactly this.
+            Hold hold = checkDevicePayment(instruction, sender);
+            if (hold.remaining().compareTo(amount) < 0) {
+                log.warn("Over allowance: hold {}#{} has ₹{} left, payment is ₹{}",
+                        hold.getDeviceId(), hold.getSeq(), hold.remaining(), amount);
+                return recordRejected(instruction, packetHash, bridgeNodeId, hopCount, Reason.OVER_ALLOWANCE);
+            }
+            if (sender.getBalance().compareTo(amount) < 0) {
+                // Only if the hold was released and the money spent online since: the hold no longer guarantees it.
+                return recordRejected(instruction, packetHash, bridgeNodeId, hopCount, Reason.INSUFFICIENT_FUNDS);
+            }
+            hold.use(amount);
+        } else {
+            // Online spending can't touch money reserved for a device's offline allowance (Fineract lesson 8).
+            BigDecimal withdrawable = sender.getBalance().subtract(holds.reserved(sender.getVpa()));
+            if (withdrawable.compareTo(amount) < 0) {
+                log.warn("Insufficient funds: {} can spend ₹{} (balance ₹{}), tried to send ₹{}",
+                        sender.getVpa(), withdrawable, sender.getBalance(), amount);
+                return recordRejected(instruction, packetHash, bridgeNodeId, hopCount, Reason.INSUFFICIENT_FUNDS);
+            }
         }
 
         sender.setBalance(sender.getBalance().subtract(amount));
@@ -136,8 +157,36 @@ public class SettlementService {
         }
     }
 
+    /**
+     * A device-signed payment must come from the sender's own registered
+     * device, carry that device's signature over every field that matters,
+     * name a hold the server placed for it, and have been signed while that
+     * hold was valid. Returns the hold it settles from.
+     */
+    private Hold checkDevicePayment(PaymentInstruction p, Account sender) {
+        Device device = devices.findById(p.getDeviceId())
+                .filter(d -> d.getAccountVpa().equals(sender.getVpa()))
+                .orElseThrow(() -> new InvalidPaymentException(Reason.BAD_SIGNATURE,
+                        "Device " + p.getDeviceId() + " isn't registered for " + sender.getVpa()));
+        if (p.getDeviceSignature() == null
+                || !DeviceKeys.verify(DeviceKeys.decode(device.getPublicKey()), p.signedText(), p.getDeviceSignature())) {
+            throw new InvalidPaymentException(Reason.BAD_SIGNATURE, "Not signed by device " + p.getDeviceId());
+        }
+        Hold hold = p.getHoldSeq() == null ? null
+                : holds.findByDeviceIdAndSeq(p.getDeviceId(), p.getHoldSeq()).orElse(null);
+        if (hold == null) {
+            throw new InvalidPaymentException(Reason.NO_SUCH_HOLD, "No hold " + p.getDeviceId() + "#" + p.getHoldSeq());
+        }
+        if (!valueDates.withinHold(p, hold)) {
+            throw new InvalidPaymentException(Reason.SIGNED_OUTSIDE_HOLD,
+                    "Signed at " + Instant.ofEpochMilli(p.getSignedAt()) + ", hold valid " + hold.getPlacedAt()
+                            + " to " + hold.getValidUntil());
+        }
+        return hold;
+    }
+
     private Transaction recordRejected(PaymentInstruction instruction, String packetHash,
-                                       String bridgeNodeId, int hopCount) {
+                                       String bridgeNodeId, int hopCount, Reason reason) {
         Transaction tx = new Transaction();
         tx.setPacketHash(packetHash);
         tx.setNonce(instruction.getNonce());
@@ -150,6 +199,8 @@ public class SettlementService {
         tx.setBridgeNodeId(bridgeNodeId);
         tx.setHopCount(hopCount);
         tx.setStatus(Transaction.Status.REJECTED);
-        return transactions.saveAndFlush(tx);
+        Transaction saved = transactions.saveAndFlush(tx);
+        saved.setRejectReason(reason);
+        return saved;
     }
 }
