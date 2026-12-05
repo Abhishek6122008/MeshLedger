@@ -200,7 +200,17 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - v1 has no devices or sync at all, so this day also defines them.
 - **Open question for you:** who carries the loss when a payment goes beyond the allowance? The draft is "the receiver, as in v1".
 
-### Day 20: spend tags
+### Day 20 (Done): spend tags
+
+- **Built.**
+  - `SpendTag`: clear text beside the seal, `{device key (shown as a 16-hex pseudonym), hold seq, amount, running total}`, signed by the device. An honest device's tags for one hold cover back-to-back ranges of the allowance; **overlapping ranges are the same money spent twice**. The signature means a stranger can't frame a sender with a made-up tag.
+  - Gossip carries the tag, and every phone keeps a `SpendTagBook`: the valid tags it has seen and the senders it has caught.
+  - `OfflinePolicy`, the rule-based baseline: refuse if it doesn't verify, has no matching tag, runs past the allowance, or the sender was seen double-spending; confirm online first if over 2,000 or more than 5 payments from one sender in 10 minutes; otherwise accept.
+- **Proven.** `DoubleSpendInTheMeshTest`: Alice holds 100 and pays Bob 80 and Carol 80; in one basement every phone flags her, an honest sender isn't flagged, a forged tag frames nobody, and **across two basements that never touch, no phone can tell**. `SpendTagTest`, `OfflinePolicyTest` (each rule).
+- **The limit, stated plainly.** Tags only help where the conflicting payments meet. A sender who spends in two basements that never share a phone is caught only at the server (`OVER_ALLOWANCE`), after the receiver has already handed over the goods. Days 22–27 measure how much the risk layer narrows that.
+- **Not done.** The demo's sender (`DemoService`) doesn't tag its packets yet, so the dashboard shows no tags.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** Phones can spot a double-spender when the conflicting payments meet in the mesh.
 - **Built.**

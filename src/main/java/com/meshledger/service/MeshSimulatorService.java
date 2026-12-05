@@ -107,6 +107,7 @@ public class MeshSimulatorService {
                     copy.setTtl(pkt.getTtl() - 1);
                     copy.setCreatedAt(pkt.getCreatedAt());
                     copy.setCiphertext(pkt.getCiphertext());
+                    copy.setSpendTag(pkt.getSpendTag());
                     dst.hold(copy);
                     transfers++;
                 }

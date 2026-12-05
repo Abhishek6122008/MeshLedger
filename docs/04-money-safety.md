@@ -17,7 +17,7 @@
 | The same payment, sealed twice | A fresh AES key gives a new ciphertext and fingerprint | Unique `(sender, nonce)` in the ledger | Done (Day 15) |
 | A crash after the claim | A payment is blocked for 24 h | Claims that expire (a 30 s lease), are released on failure, and remember their answer | Done (Days 15, 17) |
 | Two payments race on one balance | A lock conflict is reported as `INVALID` | Lock both accounts in VPA order (Day 16), retry what's left (Day 17) | Done |
-| Offline double-spend | Alice pays Bob and Carol with the same ₹500 | Holds and device signatures (Day 19: the server refuses past the hold; each receiver can check offline); spend tags and risk models (Days 20–27) | Partly done |
+| Offline double-spend | Alice pays Bob and Carol with the same ₹500 | Holds and device signatures (Day 19); spend tags caught in one mesh, plus rule-based offline limits (Day 20); risk models (Days 22–27) | Partly done: not across basements that never meet |
 | The books drift | A bug moves money from nowhere | Double-entry journal + `GET /api/books` | Done (Day 16) |
 
 ## 1. Strangers can't read it
