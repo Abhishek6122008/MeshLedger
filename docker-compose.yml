@@ -1,0 +1,86 @@
+# MeshLedger v2's services.
+#
+#   docker compose up -d redis                  # just the claim store, for one app run by hand
+#
+# Day 16: three replicas sharing one Postgres ledger, one RSA key and one claim store, behind nginx on :8080.
+#
+#   deploy/make-server-key.sh                   # once: the key every replica shares
+#   docker compose --profile replicas up -d --build
+#   java -cp target/meshledger-*.jar -Dloader.main=com.meshledger.tools.Storm \
+#        org.springframework.boot.loader.launch.PropertiesLauncher --url=http://localhost:8080
+#
+# Claims go to Redis. To use Gratis instead, build an image with Gratis's bench/build-image.sh and run
+#   GRATIS_IMAGE=gratis:<sha> CLAIM_STORE_HOST=gratis docker compose --profile replicas --profile gratis up -d
+services:
+  redis:
+    image: redis:8.2.2
+    ports: ["6379:6379"]
+
+  gratis:
+    profiles: [gratis]
+    image: ${GRATIS_IMAGE:-gratis:latest}
+    ports: ["6380:6379"]
+
+  postgres:
+    image: postgres:17.6
+    environment:
+      POSTGRES_DB: meshledger
+      POSTGRES_USER: meshledger
+      POSTGRES_PASSWORD: meshledger
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "meshledger"]
+      interval: 2s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    ports: ["9092:9092"]
+
+  app1: &app
+    profiles: [replicas]
+    build: .
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres
+      POSTGRES_HOST: postgres
+      UPI_MESH_IDEMPOTENCY_STORE: redis
+      UPI_MESH_REDIS_URL: redis://${CLAIM_STORE_HOST:-redis}:6379
+      UPI_MESH_SERVER_KEY_FILE: /run/secrets/server-key.pem
+    volumes:
+      - ./deploy/server-key.pem:/run/secrets/server-key.pem:ro
+    healthcheck:
+      # wget on the Alpine image, curl or bash's /dev/tcp elsewhere: up once the HTTP port answers.
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/server-key >/dev/null 2>&1 || curl -fs http://localhost:8080/api/server-key >/dev/null 2>&1 || bash -c '</dev/tcp/localhost/8080'"]
+      interval: 2s
+      retries: 60
+  # app1 runs the Liquibase migrations alone. Started together on an empty database, the replicas raced to create
+  # Liquibase's own lock table and one failed; the others start once app1 is up and find the schema in place.
+  app2:
+    <<: *app
+    depends_on:
+      app1: { condition: service_healthy }
+  app3:
+    <<: *app
+    depends_on:
+      app1: { condition: service_healthy }
+
+  lb:
+    profiles: [replicas]
+    image: nginx:1.29.3
+    depends_on:
+      app1: { condition: service_healthy }
+      app2: { condition: service_healthy }
+      app3: { condition: service_healthy }
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports: ["8080:8080"]

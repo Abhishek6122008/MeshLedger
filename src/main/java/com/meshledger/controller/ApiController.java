@@ -32,6 +32,9 @@ public class ApiController {
     @Autowired private AccountRepository accountRepo;
     @Autowired private TransactionRepository txRepo;
     @Autowired private IdempotencyStore claims;
+    @Autowired private BooksCheck books;
+    @Autowired private DeviceService devices;
+    @Autowired private AllowanceService allowances;
 
     // ------------------------------------------------------------------ key
 
@@ -171,6 +174,37 @@ public class ApiController {
         return ResponseEntity.status(status).body(r);
     }
 
+    // -------------------------------------------------------------- devices
+
+    public record RegisterDevice(String deviceId, String accountVpa, String publicKey) {}
+
+    /** A phone registers its Ed25519 public key for the account it pays from. 400 with the reason if refused. */
+    @PostMapping("/device/register")
+    public ResponseEntity<?> registerDevice(@RequestBody RegisterDevice req) {
+        try {
+            var d = devices.register(req.deviceId(), req.accountVpa(), req.publicKey());
+            return ResponseEntity.ok(Map.of("deviceId", d.getDeviceId(), "accountVpa", d.getAccountVpa()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    public record SyncRequest(String deviceId, java.math.BigDecimal allowance, long requestedAt, String signature) {}
+
+    /**
+     * A device asks for an offline allowance: the server holds that much and
+     * returns the hold as a snapshot signed with the server key. The request is
+     * signed by the device over Allowance.syncRequest(...).
+     */
+    @PostMapping("/device/sync")
+    public ResponseEntity<?> sync(@RequestBody SyncRequest req) {
+        try {
+            return ResponseEntity.ok(allowances.sync(req.deviceId(), req.allowance(), req.requestedAt(), req.signature()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
     // ------------------------------------------------------------- accounts
 
     @GetMapping("/accounts")
@@ -181,5 +215,25 @@ public class ApiController {
     @GetMapping("/transactions")
     public List<Transaction> listTransactions() {
         return txRepo.findTop20ByOrderByIdDesc();
+    }
+
+    /**
+     * How many payments the ledger holds, by status. Benchmarks count outcomes
+     * here rather than from HTTP replies, which a timeout or a retry can skew.
+     */
+    @GetMapping("/ledger/summary")
+    public Map<String, Long> ledgerSummary() {
+        return Map.of("settled", txRepo.countByStatus(Transaction.Status.SETTLED),
+                "rejected", txRepo.countByStatus(Transaction.Status.REJECTED));
+    }
+
+    /**
+     * Do the books balance? 200 with the totals if they do, 409 with the
+     * problems if they don't, so a script can just check the status.
+     */
+    @GetMapping("/books")
+    public ResponseEntity<BooksCheck.Result> checkBooks() {
+        BooksCheck.Result result = books.run();
+        return ResponseEntity.status(result.balanced() ? 200 : 409).body(result);
     }
 }

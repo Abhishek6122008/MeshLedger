@@ -1,0 +1,15 @@
+# Every migration is listed here by name, in order. ChangelogRegistrationTest fails if a file in changes/
+# is missing from this list, so a migration can't be written and then silently never run.
+databaseChangeLog:
+  - include:
+      file: db/changelog/changes/001-accounts.yaml
+  - include:
+      file: db/changelog/changes/002-transactions.yaml
+  - include:
+      file: db/changelog/changes/003-journal-entries.yaml
+  - include:
+      file: db/changelog/changes/004-demo-accounts.yaml
+  - include:
+      file: db/changelog/changes/005-devices.yaml
+  - include:
+      file: db/changelog/changes/006-holds.yaml

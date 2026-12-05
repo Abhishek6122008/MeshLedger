@@ -1,0 +1,20 @@
+# The demo's four accounts and their opening balances, each journaled as a credit from equity:opening.
+# Seeding here, not in app code, means it happens exactly once: Liquibase holds a lock while it migrates,
+# so replicas that start together don't each seed (or race to).
+databaseChangeLog:
+  - changeSet:
+      id: 004-demo-accounts
+      author: abhishek
+      context: demo
+      changes:
+        - insert: { tableName: accounts, columns: [ { column: { name: vpa, value: alice@demo } }, { column: { name: holder_name, value: Alice } }, { column: { name: balance, valueNumeric: "5000.00" } }, { column: { name: version, valueNumeric: 0 } } ] }
+        - insert: { tableName: accounts, columns: [ { column: { name: vpa, value: bob@demo } }, { column: { name: holder_name, value: Bob } }, { column: { name: balance, valueNumeric: "1000.00" } }, { column: { name: version, valueNumeric: 0 } } ] }
+        - insert: { tableName: accounts, columns: [ { column: { name: vpa, value: carol@demo } }, { column: { name: holder_name, value: Carol } }, { column: { name: balance, valueNumeric: "2500.00" } }, { column: { name: version, valueNumeric: 0 } } ] }
+        - insert: { tableName: accounts, columns: [ { column: { name: vpa, value: dave@demo } }, { column: { name: holder_name, value: Dave } }, { column: { name: balance, valueNumeric: "500.00" } }, { column: { name: version, valueNumeric: 0 } } ] }
+        - sql:
+            sql: >
+              INSERT INTO journal_entries (account_vpa, direction, amount, posted_at) VALUES
+              ('equity:opening', 'DEBIT', 5000.00, CURRENT_TIMESTAMP), ('alice@demo', 'CREDIT', 5000.00, CURRENT_TIMESTAMP),
+              ('equity:opening', 'DEBIT', 1000.00, CURRENT_TIMESTAMP), ('bob@demo', 'CREDIT', 1000.00, CURRENT_TIMESTAMP),
+              ('equity:opening', 'DEBIT', 2500.00, CURRENT_TIMESTAMP), ('carol@demo', 'CREDIT', 2500.00, CURRENT_TIMESTAMP),
+              ('equity:opening', 'DEBIT', 500.00, CURRENT_TIMESTAMP), ('dave@demo', 'CREDIT', 500.00, CURRENT_TIMESTAMP)

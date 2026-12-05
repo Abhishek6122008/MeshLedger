@@ -12,6 +12,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -40,11 +42,20 @@ public class BridgeIngestionService {
     @Autowired private SettlementService settlement;
     @Autowired private Clock clock;
 
-    @Value("${upi.mesh.packet-max-age-seconds:86400}")
-    private long maxAgeSeconds;
+    @Autowired private ValueDates valueDates;
 
     @Value("${upi.mesh.idempotency-ttl-seconds:86400}")
     private long ttlSeconds;
+
+    // How long an unanswered claim holds its packet: if the server dies mid-payment, the next copy can try after this.
+    @Value("${upi.mesh.claim-lease-seconds:30}")
+    private long leaseSeconds;
+
+    @Value("${upi.mesh.settle-attempts:3}")
+    private int settleAttempts;
+
+    @Value("${upi.mesh.settle-retry-pause-ms:20}")
+    private long retryPauseMillis;
 
     public IngestResult ingest(MeshPacket packet, String bridgeNodeId, int hopCount) {
         byte[] sealed;
@@ -63,9 +74,12 @@ public class BridgeIngestionService {
         Duration ttl = Duration.ofSeconds(ttlSeconds);
 
         // ---- Idempotency gate ----
+        // Claimed for the lease only: a packet is the only copy of its payment, so if this server dies before
+        // answering, the claim lapses and the next copy can try (Fineract lesson 1, changed for the mesh). The answer
+        // is then kept for the full TTL.
         ClaimResult claim;
         try {
-            claim = claims.claim(packetHash, ttl);
+            claim = claims.claim(packetHash, Duration.ofSeconds(leaseSeconds));
         } catch (RuntimeException e) {
             log.error("Claim store failed for packet {}: {}", shortHash, e.getMessage(), e);
             return IngestResult.error(packetHash);
@@ -108,33 +122,56 @@ public class BridgeIngestionService {
             return IngestResult.invalid(packetHash, Reason.DECRYPTION_FAILED);
         }
 
-        // ---- Freshness check (replay protection) ----
-        if (instruction.getSignedAt() == null) return IngestResult.invalid(packetHash, Reason.STALE_PACKET);
-        long ageSeconds = (clock.millis() - instruction.getSignedAt()) / 1000;
-        if (ageSeconds > maxAgeSeconds) {
-            log.warn("Packet {} too old ({}s), rejected", shortHash, ageSeconds);
-            return IngestResult.invalid(packetHash, Reason.STALE_PACKET);
-        }
-        if (ageSeconds < -300) { // small clock-skew tolerance
-            return IngestResult.invalid(packetHash, Reason.FUTURE_DATED);
+        // ---- Value date (replay protection, Fineract lesson 9) ----
+        Reason dated = valueDates.check(instruction);
+        if (dated != null) {
+            log.warn("Packet {} refused by its value date: {}", shortHash, dated);
+            return IngestResult.invalid(packetHash, dated);
         }
 
         // ---- Settle ----
         Transaction tx;
         try {
-            tx = settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            tx = settleWithRetry(instruction, packetHash, bridgeNodeId, hopCount);
         } catch (InvalidPaymentException e) {
             log.warn("Packet {} refused: {}", shortHash, e.getMessage());
             return IngestResult.invalid(packetHash, e.reason());
-        } catch (DataIntegrityViolationException e) {
-            // The ledger's unique keys are the last line: the whole settlement rolled back.
+        } catch (SettlementService.AlreadyBooked | DataIntegrityViolationException e) {
+            // The ledger's unique keys are the last line: the same payment sealed again, or one racing it.
             log.info("Packet {} is already in the ledger", shortHash);
             return new IngestResult(Outcome.DUPLICATE, packetHash, Reason.ALREADY_IN_LEDGER, null, null);
         }
         if (tx.getStatus() == Transaction.Status.REJECTED) {
-            return IngestResult.rejected(packetHash, Reason.INSUFFICIENT_FUNDS, tx);
+            return IngestResult.rejected(packetHash,
+                    tx.getRejectReason() != null ? tx.getRejectReason() : Reason.INSUFFICIENT_FUNDS, tx);
         }
         return IngestResult.settled(packetHash, tx);
+    }
+
+    /**
+     * Fineract lesson 2: when two writes collide (a version conflict, a lock
+     * that timed out, a deadlock the database broke), try again a few times,
+     * each in a fresh transaction (settle is @Transactional, so every call is
+     * one), with a growing pause. Past the last attempt the exception goes up:
+     * the answer is ERROR and the claim is released, so the packet can come back.
+     */
+    private Transaction settleWithRetry(PaymentInstruction instruction, String packetHash,
+                                        String bridgeNodeId, int hopCount) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return settlement.settle(instruction, packetHash, bridgeNodeId, hopCount);
+            } catch (OptimisticLockingFailureException | PessimisticLockingFailureException e) {
+                if (attempt >= settleAttempts) throw e;
+                log.info("Packet {} collided with another payment (attempt {} of {}), retrying: {}",
+                        packetHash.substring(0, 12) + "...", attempt, settleAttempts, e.getClass().getSimpleName());
+                try {
+                    Thread.sleep(retryPauseMillis << (attempt - 1));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
     }
 
     private void release(String packetHash) {

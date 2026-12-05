@@ -4,10 +4,10 @@ package com.meshledger.service;
 public enum Reason {
     /** The sender's balance is below the amount. */
     INSUFFICIENT_FUNDS,
-    /** The ciphertext isn't Base64, or isn't the canonical spelling of its bytes. */
-    BAD_ENCODING,
     /** The ciphertext doesn't open with the server's key: tampered, truncated or junk. */
     DECRYPTION_FAILED,
+    /** The ciphertext isn't in canonical Base64, so it can't be fingerprinted safely. */
+    BAD_ENCODING,
     /** Signed longer ago than the freshness window allows. */
     STALE_PACKET,
     /** Signed more than the allowed clock skew in the future. */
@@ -20,6 +20,14 @@ public enum Reason {
     BAD_NONCE,
     /** The ledger already has this payment: same fingerprint, or same sender and nonce. */
     ALREADY_IN_LEDGER,
+    /** A device-signed payment whose signature doesn't check out with the device's key, or a device that isn't the sender's. */
+    BAD_SIGNATURE,
+    /** A device-signed payment naming a hold the server never placed for that device. */
+    NO_SUCH_HOLD,
+    /** Signed when its hold wasn't valid: before it was placed or after it ran out (value date, Fineract lesson 9). */
+    SIGNED_OUTSIDE_HOLD,
+    /** More than what the hold had left. Recorded as REJECTED; the receiver carries the loss, as in v1. */
+    OVER_ALLOWANCE,
     /** Anything not foreseen. */
     INTERNAL_ERROR
 }
