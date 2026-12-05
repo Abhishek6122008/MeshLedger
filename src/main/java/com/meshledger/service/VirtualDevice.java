@@ -17,6 +17,7 @@ public class VirtualDevice {
     private final String deviceId;
     private final boolean hasInternet;
     private final Map<String, MeshPacket> heldPackets = new ConcurrentHashMap<>();
+    private final SpendTagBook spendTags = new SpendTagBook();
 
     public VirtualDevice(String deviceId, boolean hasInternet) {
         this.deviceId = deviceId;
@@ -27,7 +28,14 @@ public class VirtualDevice {
     public boolean hasInternet() { return hasInternet; }
 
     public void hold(MeshPacket packet) {
-        heldPackets.putIfAbsent(packet.getPacketId(), packet);
+        if (heldPackets.putIfAbsent(packet.getPacketId(), packet) == null && packet.getSpendTag() != null) {
+            spendTags.see(packet.getSpendTag());
+        }
+    }
+
+    /** The spend tags this phone has seen, and the senders it has caught spending one allowance twice. */
+    public SpendTagBook spendTags() {
+        return spendTags;
     }
 
     public Collection<MeshPacket> getHeldPackets() {
@@ -44,5 +52,6 @@ public class VirtualDevice {
 
     public void clear() {
         heldPackets.clear();
+        spendTags.clear();
     }
 }
