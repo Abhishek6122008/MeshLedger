@@ -20,8 +20,6 @@ public enum Reason {
     BAD_NONCE,
     /** The ledger already has this payment: same fingerprint, or same sender and nonce. */
     ALREADY_IN_LEDGER,
-    /** For a {@link Outcome#DUPLICATE}: the first copy is still being handled, so there is no answer yet. */
-    IN_PROGRESS,
     /** A device-signed payment whose signature doesn't check out with the device's key, or a device that isn't the sender's. */
     BAD_SIGNATURE,
     /** A device-signed payment naming a hold the server never placed for that device. */

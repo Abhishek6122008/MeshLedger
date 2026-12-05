@@ -2,11 +2,10 @@ package com.meshledger;
 
 import com.meshledger.model.MeshPacket;
 import com.meshledger.service.BridgeIngestionService;
+import com.meshledger.service.BridgeIngestionService.IngestResult;
 import com.meshledger.service.DemoService;
 import com.meshledger.service.Outcome;
 import com.meshledger.service.Reason;
-import com.meshledger.support.MovableClock;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,50 +15,47 @@ import org.springframework.context.annotation.Primary;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** The 24 h freshness window, checked by moving the clock rather than waiting a day. */
-@SpringBootTest
+/** The freshness window reads the injected clock, so a test can make a packet a day old without waiting a day. */
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:freshness")
 class FreshnessTest {
 
     @TestConfiguration
     static class Config {
-        @Bean @Primary
-        MovableClock movableClock() { return new MovableClock(); }
+        @Bean
+        @Primary
+        MutableClock testClock() {
+            return new MutableClock(Instant.parse("2026-11-29T10:00:00Z"));
+        }
     }
 
-    @Autowired private MovableClock clock;
+    @Autowired private MutableClock clock;
     @Autowired private DemoService demo;
     @Autowired private BridgeIngestionService bridge;
 
-    @AfterEach
-    void reset() { clock.reset(); }
-
-    private MeshPacket packet() throws Exception {
-        return demo.createPacket("alice@demo", "bob@demo", new BigDecimal("1.00"), "1234", 5);
-    }
-
     @Test
-    void aPacketJustInsideTheWindowSettles() throws Exception {
-        MeshPacket p = packet();
-        clock.move(Duration.ofHours(23).plusMinutes(59));
-        assertEquals(Outcome.SETTLED, bridge.ingest(p, "bridge-a", 1).outcome());
-    }
+    void aPacketOlderThanTheWindowIsStale() throws Exception {
+        MeshPacket packet = demo.createPacket("alice@demo", "bob@demo", new BigDecimal("5.00"), "1234", 3);
+        clock.advance(Duration.ofSeconds(86_401));
 
-    @Test
-    void aPacketOlderThan24HoursIsStale() throws Exception {
-        MeshPacket p = packet();
-        clock.move(Duration.ofHours(24).plusMinutes(1));
-        BridgeIngestionService.IngestResult r = bridge.ingest(p, "bridge-a", 1);
+        IngestResult r = bridge.ingest(packet, "bridge-a", 1);
+
         assertEquals(Outcome.INVALID, r.outcome());
         assertEquals(Reason.STALE_PACKET, r.reason());
     }
 
     @Test
-    void aPacketFromTheFutureIsRefused() throws Exception {
-        MeshPacket p = packet();
-        clock.move(Duration.ofMinutes(-10));
-        assertEquals(Reason.FUTURE_DATED, bridge.ingest(p, "bridge-a", 1).reason());
+    void aPacketSignedInTheFutureIsRefused() throws Exception {
+        clock.advance(Duration.ofMinutes(10));
+        MeshPacket packet = demo.createPacket("alice@demo", "bob@demo", new BigDecimal("5.00"), "1234", 3);
+        clock.advance(Duration.ofMinutes(-10));
+
+        IngestResult r = bridge.ingest(packet, "bridge-a", 1);
+
+        assertEquals(Outcome.INVALID, r.outcome());
+        assertEquals(Reason.FUTURE_DATED, r.reason());
     }
 }

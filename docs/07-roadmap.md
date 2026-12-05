@@ -38,12 +38,12 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 ### Day 15 (Done): a claim store you can swap
 
 - **Done so far.**
-  - The `IdempotencyStore` interface, the in-memory store (default) and the Redis store, picked by `upi.mesh.idempotency.store=memory|redis`. The command it sends is `SET meshledger:claim:{hash} 1 EX 86400 NX`, where `{hash}` is the SHA-256 of the ciphertext's *bytes*.
+  - The `IdempotencyStore` interface, the in-memory store (default) and the Redis store, picked by `upi.mesh.idempotency.store=memory|redis`. Its claim is `SET meshledger:claim:{hash} IN_PROGRESS EX <ttl> NX`, where `{hash}` is the SHA-256 of the ciphertext's *bytes*.
   - Non-canonical Base64 is refused (`INVALID / BAD_ENCODING`), so a re-spelled packet can't get a second fingerprint. `RespelledPacketTest` reproduces the double settlement without the fix.
   - Unique `(sender, nonce)` in the ledger: the same payment sealed twice is `DUPLICATE / ALREADY_IN_LEDGER`. No usable nonce is `INVALID / BAD_NONCE`.
   - Typed `Outcome` and `Reason`: an overspend is `REJECTED / INSUFFICIENT_FUNDS` (it was answered `SETTLED`), an unknown account is `INVALID / UNKNOWN_ACCOUNT` (it was `internal_error`), and the money rules make zero, negative, over-2-decimal or over-limit amounts `INVALID / BAD_AMOUNT`.
   - `docker-compose.yml` with Redis, Postgres and Kafka. By hand, against `redis:8.2.2` and against Gratis: a packet flushed twice settles once, and the claim key has its 86,400 s TTL.
-  - The claim remembers its answer (`SET … XX KEEPTTL` in Redis), and a duplicate is told the original's outcome (`original`), reason and transaction id, or `IN_PROGRESS`.
+  - The claim remembers its answer (`SET … "DONE <outcome> <reason> <txId>" EX 86400` in Redis), and a duplicate is told the original's outcome (`original`), reason and transaction id. A copy that arrives mid-payment gets `IN_PROGRESS` (HTTP 425), and a crash answers `ERROR` (HTTP 503) and releases the claim.
   - A `Clock` bean; `FreshnessTest` moves it to check the 24 h window.
   - `RedisClaimStoreTest` runs every concurrency case on `redis:8.2.2` via Testcontainers (skipped without Docker), and on any image with `-Dclaimstore.image`. On Gratis with `SET KEEPTTL` all 5 pass.
   - **Testcontainers:** as feared, Boot 3.3.5's version can't talk to current Docker. Overriding to 1.21.3 wasn't enough on its own (it still asks for API 1.32); `docker-java.properties` with `api.version=1.44` fixes it.
@@ -146,7 +146,7 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 - **What it shows.**
   - Gratis v2 is as fast a claim store as Redis here; in-memory saves about 4 ms at p50 by skipping the network hop.
   - **p99 is the same for every store**, so the claim store isn't what sets it. Every payment moves money between the same 4 demo accounts, so settlements queue on those 4 row locks (Day 16's ordered locking). More accounts would spread that.
-  - **Gratis v1 doesn't crash, it ignores `NX`.** The plan expected "N/A, it crashes". With the lease the claim is `SET … 1 PX 30000 NX`; v1 reads `PX 30000`, never looks at the trailing `NX`, and answers `OK` every time (checked by hand: two such SETs both answer OK and the second overwrites the first). So every copy "won" its claim, went all the way to settlement, and only the ledger's unique keys stopped the 1,000 duplicates. That's the high p50. With `NX` first, v1 answers "not an integer", the Day 0 failure.
+  - **Gratis v1 doesn't crash, it ignores `NX`.** The plan expected "N/A, it crashes". With the lease the claim was `SET … 1 PX 30000 NX`; v1 reads `PX 30000`, never looks at the trailing `NX`, and answers `OK` every time (checked by hand: two such SETs both answer OK and the second overwrites the first). So every copy "won" its claim, went all the way to settlement, and only the ledger's unique keys stopped the 1,000 duplicates. That's the high p50. With `NX` first, v1 answers "not an integer", the Day 0 failure.
   - Outcomes are counted from `GET /api/ledger/summary`, not from replies.
 - **Caveat.** Throughput rises from run 1 to run 5 for every store, even after 3 warm-ups, so the min–max spreads are wide; the drift is the same for all four, so the comparison holds, but the absolute numbers aren't settled.
 - **Built.** `upi.mesh.sim.phones` / `upi.mesh.sim.bridges` (defaults 5 and 1), `Storm` as a reconnect storm (bridges at a starting line, every request timed), `GET /api/ledger/summary`, `bench/reconnect-storm.sh` and `bench/report.py`.

@@ -1,9 +1,11 @@
 package com.meshledger.controller;
 
 import com.meshledger.crypto.ServerKeyHolder;
+import com.meshledger.idempotency.IdempotencyStore;
 import com.meshledger.model.*;
 import com.meshledger.service.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -29,7 +31,7 @@ public class ApiController {
     @Autowired private BridgeIngestionService bridge;
     @Autowired private AccountRepository accountRepo;
     @Autowired private TransactionRepository txRepo;
-    @Autowired private IdempotencyStore idempotency;
+    @Autowired private IdempotencyStore claims;
     @Autowired private BooksCheck books;
     @Autowired private DeviceService devices;
     @Autowired private AllowanceService allowances;
@@ -94,7 +96,7 @@ public class ApiController {
         }
         return Map.of(
                 "devices", deviceData,
-                "idempotencyCacheSize", idempotency.size()
+                "idempotencyCacheSize", claims.size()
         );
     }
 
@@ -144,8 +146,9 @@ public class ApiController {
     @PostMapping("/mesh/reset")
     public Map<String, Object> meshReset() {
         mesh.resetMesh();
-        idempotency.clear();
-        return Map.of("status", "mesh and idempotency cache cleared");
+        boolean cleared = claims.clear();
+        return Map.of("status", cleared ? "mesh and idempotency cache cleared"
+                : "mesh cleared; claims are kept in Redis until they expire");
     }
 
     // -------------------------------------------------------------- bridge
@@ -162,7 +165,13 @@ public class ApiController {
             @RequestHeader(value = "X-Hop-Count", defaultValue = "0") int hopCount) {
 
         BridgeIngestionService.IngestResult r = bridge.ingest(packet, bridgeNodeId, hopCount);
-        return ResponseEntity.ok(r);
+        // Both mean "keep the packet and send it again later".
+        HttpStatus status = switch (r.outcome()) {
+            case ERROR -> HttpStatus.SERVICE_UNAVAILABLE;
+            case IN_PROGRESS -> HttpStatus.TOO_EARLY;
+            default -> HttpStatus.OK;
+        };
+        return ResponseEntity.status(status).body(r);
     }
 
     // -------------------------------------------------------------- devices

@@ -54,8 +54,7 @@ services:
       SPRING_PROFILES_ACTIVE: postgres
       POSTGRES_HOST: postgres
       UPI_MESH_IDEMPOTENCY_STORE: redis
-      REDIS_HOST: ${CLAIM_STORE_HOST:-redis}
-      REDIS_PORT: 6379
+      UPI_MESH_REDIS_URL: redis://${CLAIM_STORE_HOST:-redis}:6379
       UPI_MESH_SERVER_KEY_FILE: /run/secrets/server-key.pem
     volumes:
       - ./deploy/server-key.pem:/run/secrets/server-key.pem:ro

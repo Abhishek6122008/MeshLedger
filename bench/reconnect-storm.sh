@@ -34,7 +34,7 @@ for target in "$@"; do
     gratis:*) docker rm -f day18-gratis >/dev/null 2>&1; docker run -d --name day18-gratis -p 6390:6379 "$target" >/dev/null; redis_port=6390; sleep 2 ;;
     *) echo "unknown target $target"; continue ;;
   esac
-  SPRING_PROFILES_ACTIVE=postgres UPI_MESH_IDEMPOTENCY_STORE=$store REDIS_PORT=$redis_port \
+  SPRING_PROFILES_ACTIVE=postgres UPI_MESH_IDEMPOTENCY_STORE=$store UPI_MESH_REDIS_URL=redis://localhost:$redis_port \
     UPI_MESH_SERVER_KEY_FILE=deploy/server-key.pem java -jar "$JAR" --server.port=$PORT > "$OUT/$name.app.log" 2>&1 &
   app=$!
   for _ in $(seq 90); do curl -sf localhost:$PORT/api/books >/dev/null && break; sleep 1; done

@@ -44,9 +44,9 @@ com.meshledger
 |---|---|---|
 | `ServerKeyHolder` | Makes an RSA-2048 key pair at startup and keeps it in memory | `getPublicKey()`, `getPrivateKey()` |
 | `HybridCryptoService` | Seals a `PaymentInstruction` with the server's public key, opens it with the private key, and fingerprints a packet | `encrypt`, `decrypt`, `hashCiphertext` |
-| `IdempotencyStore` | Remembers fingerprints for 24 h. The first caller wins, and records the answer its packet got so duplicates can be told. Two implementations, picked by `upi.mesh.idempotency.store` | `claim(hash)`, `record(hash, answer)`, `answer(hash)`, `size()`, `clear()` |
-| `InMemoryIdempotencyStore` | The default: a `ConcurrentHashMap` inside one JVM | `evictExpired()` (every 60 s) |
-| `RedisIdempotencyStore` | Shared by every replica: `SET meshledger:claim:{hash} 1 EX 86400 NX`, then `SET … {answer} XX KEEPTTL` | |
+| `IdempotencyStore` (package `idempotency`) | One claim per fingerprint, held as a `ClaimRecord`: `IN_PROGRESS` for the lease (30 s), then `DONE` with the outcome, reason and transaction id for 24 h. Two implementations, picked by `upi.mesh.idempotency.store` | `claim(key, ttl)` → `ClaimResult`, `complete(...)`, `release(key)`, `size()`, `clear()` |
+| `InMemoryIdempotencyStore` | The default: a `ConcurrentHashMap` inside one JVM; an expired claim can be claimed again | `evictExpired()` (every 60 s) |
+| `RedisIdempotencyStore` | Shared by every replica (Lettuce, `upi.mesh.redis.url`): `SET meshledger:claim:{hash} IN_PROGRESS EX 30 NX` (then `GET` if taken), `SET … "DONE SETTLED - 42" EX 86400`, `DEL` on release | |
 | `SettlementService` | Moves the money, or records a rejection | `settle(...)` (`@Transactional`) |
 | `BridgeIngestionService` | Runs the 5-step pipeline and turns every result into an `IngestResult` | `ingest(packet, bridgeId, hops)` |
 | `DemoService` | Seeds 4 demo accounts and builds sealed packets like a phone would | `seedAccounts()`, `createPacket(...)` |

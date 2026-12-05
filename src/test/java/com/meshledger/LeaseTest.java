@@ -7,7 +7,7 @@ import com.meshledger.model.Transaction;
 import com.meshledger.service.BridgeIngestionService;
 import com.meshledger.service.BridgeIngestionService.IngestResult;
 import com.meshledger.service.DemoService;
-import com.meshledger.service.IdempotencyStore;
+import com.meshledger.idempotency.IdempotencyStore;
 import com.meshledger.service.Outcome;
 import com.meshledger.service.Reason;
 import com.meshledger.service.SettlementService;
@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Fineract lesson 1's change: a mesh packet is the only copy of its payment,
@@ -78,7 +79,7 @@ class LeaseTest {
         MeshPacket p = packet();
         settlement.crashNext(1);
         IngestResult first = bridge.ingest(p, "bridge-a", 1);
-        assertEquals(Outcome.INVALID, first.outcome());
+        assertEquals(Outcome.ERROR, first.outcome());
         assertEquals(Reason.INTERNAL_ERROR, first.reason());
         assertEquals(Outcome.SETTLED, bridge.ingest(p, "bridge-b", 1).outcome()); // released at once: no wait
     }
@@ -87,14 +88,12 @@ class LeaseTest {
     @Test
     void aClaimWhoseHolderDiedLapsesAfterTheLease() throws Exception {
         MeshPacket p = packet();
-        assertEquals(true, claims.claim(crypto.fingerprint(crypto.decodeCanonical(p.getCiphertext())))); // claimed, then the holder "dies"
+        assertTrue(claims.claim(crypto.fingerprint(crypto.decodeCanonical(p.getCiphertext())), Duration.ofSeconds(30)).first()); // claimed, then the holder "dies"
 
-        IngestResult meanwhile = bridge.ingest(p, "bridge-a", 1);
-        assertEquals(Outcome.DUPLICATE, meanwhile.outcome());
-        assertEquals(Reason.IN_PROGRESS, meanwhile.reason());
+        assertEquals(Outcome.IN_PROGRESS, bridge.ingest(p, "bridge-a", 1).outcome());
 
         clock.move(Duration.ofSeconds(29));
-        assertEquals(Outcome.DUPLICATE, bridge.ingest(p, "bridge-b", 1).outcome());
+        assertEquals(Outcome.IN_PROGRESS, bridge.ingest(p, "bridge-b", 1).outcome());
         clock.move(Duration.ofSeconds(2));
         assertEquals(Outcome.SETTLED, bridge.ingest(p, "bridge-c", 1).outcome());
     }

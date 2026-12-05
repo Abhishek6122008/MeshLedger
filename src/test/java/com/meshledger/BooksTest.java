@@ -71,11 +71,11 @@ class BooksTest {
         }
         pool.shutdown();
 
-        // Every copy gets a real answer: settled, refused for want of money, or a duplicate. A lock conflict between
-        // two payments must not surface as an INVALID / INTERNAL_ERROR that leaves its claim stuck.
+        // Every copy gets a real answer: settled, refused for want of money, a duplicate, or "another copy is being
+        // processed". A lock conflict between two payments must not surface as an ERROR.
         for (String answer : answers.keySet()) {
             assertTrue(answer.startsWith("SETTLED") || answer.startsWith("REJECTED/INSUFFICIENT_FUNDS")
-                    || answer.startsWith("DUPLICATE"), "unexpected answers: " + answers);
+                    || answer.startsWith("DUPLICATE") || answer.equals("IN_PROGRESS"), "unexpected answers: " + answers);
         }
 
         // Other test classes share this database, so check what holds whatever ran before: the books balance, and

@@ -2,7 +2,9 @@ package com.meshledger;
 
 import com.meshledger.service.BridgeIngestionService;
 import com.meshledger.service.DemoService;
-import com.meshledger.service.IdempotencyStore;
+import com.meshledger.idempotency.ClaimRecord;
+import com.meshledger.idempotency.ClaimResult;
+import com.meshledger.idempotency.IdempotencyStore;
 import com.meshledger.service.Outcome;
 import com.meshledger.service.Reason;
 import org.junit.jupiter.api.Test;
@@ -36,12 +38,15 @@ class RecordFailureTest {
         IdempotencyStore failingRecords() {
             return new IdempotencyStore() {
                 private final Map<String, Boolean> claimed = new ConcurrentHashMap<>();
-                public boolean claim(String hash) { return claimed.putIfAbsent(hash, true) == null; }
-                public void record(String hash, String answer) { throw new IllegalStateException("ERR syntax error"); }
-                public String answer(String hash) { return null; }
+                public ClaimResult claim(String key, java.time.Duration ttl) {
+                    return claimed.putIfAbsent(key, true) == null ? ClaimResult.FIRST : ClaimResult.taken(ClaimRecord.IN_PROGRESS);
+                }
+                public void complete(String key, Outcome outcome, Reason reason, Long txId, java.time.Duration ttl) {
+                    throw new IllegalStateException("ERR syntax error");
+                }
+                public void release(String key) { claimed.remove(key); }
                 public long size() { return claimed.size(); }
-                public void clear() { claimed.clear(); }
-                public void release(String hash) { claimed.remove(hash); }
+                public boolean clear() { claimed.clear(); return true; }
             };
         }
     }
@@ -53,6 +58,6 @@ class RecordFailureTest {
     void aFailedRecordDoesNotHideASettlement() throws Exception {
         var packet = demo.createPacket("alice@demo", "bob@demo", new BigDecimal("1.00"), "1234", 5);
         assertEquals(Outcome.SETTLED, bridge.ingest(packet, "bridge-a", 1).outcome());
-        assertEquals(Reason.IN_PROGRESS, bridge.ingest(packet, "bridge-b", 1).reason());
+        assertEquals(Outcome.IN_PROGRESS, bridge.ingest(packet, "bridge-b", 1).outcome());
     }
 }

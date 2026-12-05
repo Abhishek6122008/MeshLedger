@@ -2,12 +2,12 @@ package com.meshledger;
 
 import com.meshledger.crypto.HybridCryptoService;
 import com.meshledger.crypto.ServerKeyHolder;
+import com.meshledger.idempotency.IdempotencyStore;
 import com.meshledger.model.MeshPacket;
 import com.meshledger.model.PaymentInstruction;
 import com.meshledger.model.AccountRepository;
 import com.meshledger.service.BridgeIngestionService;
 import com.meshledger.service.DemoService;
-import com.meshledger.service.IdempotencyStore;
 import com.meshledger.service.Outcome;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,14 +29,14 @@ class IdempotencyConcurrencyTest {
 
     @Autowired private DemoService demoService;
     @Autowired private BridgeIngestionService bridge;
-    @Autowired private IdempotencyStore idempotency;
+    @Autowired private IdempotencyStore claims;
     @Autowired private AccountRepository accounts;
     @Autowired private HybridCryptoService crypto;
     @Autowired private ServerKeyHolder serverKey;
 
     @BeforeEach
     void clear() {
-        idempotency.clear();
+        claims.clear();
     }
 
     @Test
@@ -53,6 +53,7 @@ class IdempotencyConcurrencyTest {
         CountDownLatch start = new CountDownLatch(1);
         AtomicInteger settled = new AtomicInteger();
         AtomicInteger duplicates = new AtomicInteger();
+        AtomicInteger inProgress = new AtomicInteger();
 
         Future<?>[] futures = new Future[3];
         for (int i = 0; i < 3; i++) {
@@ -63,6 +64,7 @@ class IdempotencyConcurrencyTest {
                     BridgeIngestionService.IngestResult r = bridge.ingest(packet, node, 3);
                     if (r.outcome() == Outcome.SETTLED) settled.incrementAndGet();
                     else if (r.outcome() == Outcome.DUPLICATE) duplicates.incrementAndGet();
+                    else if (r.outcome() == Outcome.IN_PROGRESS) inProgress.incrementAndGet();
                 } catch (Exception e) { throw new RuntimeException(e); }
             });
         }
@@ -72,7 +74,9 @@ class IdempotencyConcurrencyTest {
         pool.shutdown();
 
         assertEquals(1, settled.get(), "exactly one bridge should settle");
-        assertEquals(2, duplicates.get(), "the other two should be duplicates");
+        // A loser that arrives while the winner is still settling gets IN_PROGRESS, one that arrives after gets the
+        // winner's answer as DUPLICATE. Neither moves money.
+        assertEquals(2, duplicates.get() + inProgress.get(), "the other two should be duplicates or in progress");
 
         // Balance moved exactly once
         BigDecimal aliceAfter = accounts.findById("alice@demo").orElseThrow().getBalance();

@@ -95,7 +95,7 @@ class RetryTest {
         MeshPacket p = packet();
         settlement.collideNext(3, RetryTest::versionConflict);
         IngestResult first = bridge.ingest(p, "bridge-a", 1);
-        assertEquals(Outcome.INVALID, first.outcome());
+        assertEquals(Outcome.ERROR, first.outcome());
         assertEquals(Reason.INTERNAL_ERROR, first.reason());
         assertEquals(3, settlement.calls());
         assertEquals(Outcome.SETTLED, bridge.ingest(p, "bridge-b", 1).outcome());
