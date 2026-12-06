@@ -32,6 +32,8 @@ public final class FraudSimulator {
     final Random random;
     final List<User> users = new ArrayList<>();
     final List<Payment> log = new ArrayList<>();
+    // Who is in each basement right now, rebuilt after everyone moves.
+    List<List<User>> present = new ArrayList<>();
     long nextId = 1;
 
     static final class User {
@@ -83,6 +85,7 @@ public final class FraudSimulator {
         for (long minute = 0; minute < (long) config.days() * MINUTES_PER_DAY; minute += TICK_MINUTES) {
             if (minute % MINUTES_PER_DAY == 0) syncEveryone();
             move();
+            index();
             pay(minute);
         }
         return log;
@@ -110,6 +113,12 @@ public final class FraudSimulator {
         }
     }
 
+    void index() {
+        present = new ArrayList<>(config.basements());
+        for (int b = 0; b < config.basements(); b++) present.add(new ArrayList<>());
+        for (User u : users) present.get(u.basement).add(u);
+    }
+
     void pay(long minute) {
         for (User u : users) {
             switch (u.kind) {
@@ -128,7 +137,7 @@ public final class FraudSimulator {
             }
         }
         for (int r = 0; r < config.rings(); r++) {
-            if (random.nextDouble() < 0.02) ringRound(r, minute);
+            if (random.nextDouble() < 0.005) ringRound(r, minute);
         }
     }
 
@@ -182,12 +191,14 @@ public final class FraudSimulator {
         record(minute, u.basement, u, to, amount, u.spent, false, Kind.HONEST);
     }
 
+    // Someone else in the same basement, or null if the sender is alone there. A double-spender who walks off
+    // mid-tick isn't in the index of the basement it walked to; it can still pay whoever is there.
     User someoneNear(User u) {
-        for (int tries = 0; tries < 20; tries++) {
-            User other = users.get(random.nextInt(users.size()));
-            if (other != u && other.basement == u.basement) return other;
-        }
-        return null;
+        List<User> here = present.get(u.basement);
+        if (here.isEmpty() || (here.size() == 1 && here.get(0) == u)) return null;
+        User other;
+        do other = here.get(random.nextInt(here.size())); while (other == u);
+        return other;
     }
 
     // The kind on each line is the sender's; fraud marks this payment, not the person: an overspender's in-limit
