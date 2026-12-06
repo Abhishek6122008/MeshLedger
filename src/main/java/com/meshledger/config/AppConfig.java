@@ -11,8 +11,8 @@ import java.time.Clock;
 public class AppConfig {
 
     /**
-     * The one source of "now". Code asks this clock instead of calling Instant.now(), so tests and the simulator can
-     * move time forward without waiting (Fineract's business date, lesson 10).
+     * The one source of "now" for the business logic. Tests swap in a fixed or
+     * moved clock to check freshness windows and expiries without sleeping.
      */
     @Bean
     public Clock clock() {

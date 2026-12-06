@@ -64,7 +64,23 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - The Gratis run moves to Day 16. Gratis gets `SET NX` and `DEL` on its Day 8, which runs alongside this day.
   - A sixth outcome, `ERROR` (HTTP 503), for a crash: the claim is released and the bridge sends the packet again. A refusal is a final answer and is recorded on the claim, so every copy gets the same one.
 
-### Day 16: exactly once, across 3 servers
+### Day 16 (Done): exactly once, across 3 servers
+
+- **Result.** `docker compose --profile replicas` runs app1-3 on Postgres behind nginx, one RSA key, claims in Redis or Gratis. `Storm` (an outside client of `/api/bridge/ingest`), 500 payments × 3 copies on a fresh database:
+
+  | Claim store | SETTLED | REJECTED | DUPLICATE copies | Ledger rows | Books |
+  |---|---|---|---|---|---|
+  | `redis:8.2.2` | 451 | 49 | 1,000 | 500 | balance |
+  | Gratis (`SET KEEPTTL`, #60) | 457 | 43 | 1,000 | 500 | balance |
+
+  Each replica took 500 of the 1,500 deliveries. SETTLED/REJECTED differ between runs only because concurrent payments land in a different order.
+- **Found on the way.**
+  - Payments on the same accounts at once failed as `INTERNAL_ERROR` (optimistic-lock conflicts on H2, deadlocks on Postgres): 24 and 28 of 40 in `BooksTest`'s storm, each leaving its claim stuck. Settlement now locks both accounts in VPA order, and the storm asserts no such answer.
+  - Replicas started together on an empty database raced to create Liquibase's lock table. app1 migrates first; the others wait for it.
+- **Built.** Shared key (`upi.mesh.server-key` / `-file`), Liquibase changesets with `ddl-auto=validate` and `ChangelogRegistrationTest`, the double-entry journal, `BooksCheck` and `GET /api/books`, the seed as Liquibase changeset 004, the `postgres` profile and `PostgresBooksTest`, `Storm`, and the compose replicas.
+- **Not done.** Retry on lock conflict (lesson 2) stays on Day 17: ordered locks remove the conflicts this storm hit, but not every possible one.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** Three replicas share one ledger, and a duplicate storm still moves money once.
 - **Built.**
@@ -82,7 +98,15 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - Liquibase plus a registration test ([5](06-fineract-lessons.md#5-liquibase-and-a-check-that-every-migration-is-registered)).
 - **Changed from the plan.** Day 0 left "Flyway or validate" open. Now it's Liquibase with `ddl-auto=validate`.
 
-### Day 17: Kafka, and no payment blocked forever
+### Day 17 (In progress): Kafka, and no payment blocked forever
+
+- **Done.**
+  - The claim's lease: an unanswered claim lapses after `upi.mesh.claim-lease-seconds` (30 s), and a payment that throws releases its claim at once. `LeaseTest` crashes after the claim and the next copy settles.
+  - Retry on write collisions: up to 3 attempts, each its own transaction, then the claim is released. `RetryTest` (three cases fail without it). The natural `@Version` collision is gone since Day 16's ordered locks, so the test raises the same exceptions Spring does.
+  - The consumer's approach, traps and acceptance tests: [09-idempotent-consumer.md](09-idempotent-consumer.md).
+- **Yours.** The Kafka idempotent consumer itself, and with it the `kafka` profile and the producer in ingest.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** Put a queue between "received" and "settled". A claim that crashes must not block its payment.
 - **Built.**
@@ -98,7 +122,27 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - Retry on lock conflicts ([2](06-fineract-lessons.md#2-retry-when-two-writes-collide)).
 - **Changed from the plan.** Kafka makes settlement asynchronous, so the bridge no longer gets a transaction id straight away. It sits behind a profile, and the default stays synchronous, so today's tests keep their meaning.
 
-### Day 18: a reconnect storm
+### Day 18 (Done): a reconnect storm
+
+- **Result.** 200 bridges come online at once; 500 payments, each carried by 3 of them (1,500 deliveries). One server on Postgres, a fresh ledger per claim store, 3 warm-up storms, then 5 runs. Median (min–max):
+
+  | Claim store | Deliveries/s | p50 ms | p99 ms | Ledger rows = payments | Books |
+  |---|---|---|---|---|---|
+  | In-memory | 743 (669–858) | 9.2 (8.9–10.2) | 1,281 (1,042–1,388) | yes, all 5 | balanced |
+  | `redis:8.2.2` | 701 (600–801) | 13.5 (12.2–19.7) | 1,347 (1,121–1,433) | yes, all 5 | balanced |
+  | Gratis v2 (`34ad72b`) | 686 (609–796) | 13.0 (11.5–17.6) | 1,345 (1,032–1,482) | yes, all 5 | balanced |
+  | Gratis v1 (`39f0113`) | 537 (432–564) | 309.8 (259.9–409.4) | 875 (721–1,089) | yes, all 5 | balanced, but its claims don't work (below) |
+
+  Command: `bench/reconnect-storm.sh memory redis gratis:39f0113 gratis:34ad72b`, then `bench/report.py`. 4 CPUs, everything on one machine.
+- **What it shows.**
+  - Gratis v2 is as fast a claim store as Redis here; in-memory saves about 4 ms at p50 by skipping the network hop.
+  - **p99 is the same for every store**, so the claim store isn't what sets it. Every payment moves money between the same 4 demo accounts, so settlements queue on those 4 row locks (Day 16's ordered locking). More accounts would spread that.
+  - **Gratis v1 doesn't crash, it ignores `NX`.** The plan expected "N/A, it crashes". With the lease the claim was `SET … 1 PX 30000 NX`; v1 reads `PX 30000`, never looks at the trailing `NX`, and answers `OK` every time (checked by hand: two such SETs both answer OK and the second overwrites the first). So every copy "won" its claim, went all the way to settlement, and only the ledger's unique keys stopped the 1,000 duplicates. That's the high p50. With `NX` first, v1 answers "not an integer", the Day 0 failure.
+  - Outcomes are counted from `GET /api/ledger/summary`, not from replies.
+- **Caveat.** Throughput rises from run 1 to run 5 for every store, even after 3 warm-ups, so the min–max spreads are wide; the drift is the same for all four, so the comparison holds, but the absolute numbers aren't settled.
+- **Built.** `upi.mesh.sim.phones` / `upi.mesh.sim.bridges` (defaults 5 and 1), `Storm` as a reconnect storm (bridges at a starting line, every request timed), `GET /api/ledger/summary`, `bench/reconnect-storm.sh` and `bench/report.py`.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** See how ingest behaves when hundreds of bridges come online at once.
 - **Built.**
@@ -109,7 +153,22 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - 5 runs each, reporting median and spread, with the exact commands.
   - Outcomes are counted **from the ledger**, not from HTTP replies.
 
-### Day 19: signed allowances and device keys
+### Day 19 (Done): signed allowances and device keys
+
+- **Built.**
+  - A device registry (`POST /api/device/register`): each phone's Ed25519 public key, for one account.
+  - Holds, one row each (device, seq, amount, used, valid until, ACTIVE/RELEASED). Online spending checks **withdrawable = balance − what active holds have left**.
+  - `POST /api/device/sync`: releases the device's previous hold, holds the new allowance (capped at what's withdrawable), and returns the snapshot `{device, account, device key, allowance, seq, validUntil}` signed with the shared server key. The request must be signed by the device and under 5 minutes old.
+  - Device-signed payments, settled **from their hold**: the device must be the sender's own, the Ed25519 signature must cover every field that moves money, the hold must exist, and the payment must have been signed while the hold was valid. Beyond the hold, `REJECTED / OVER_ALLOWANCE`.
+  - `ValueDates`, the one place that decides how far back is allowed (lesson 9): future-dated is refused for all; unsigned demo payments keep the 24 h window; a device payment only has to be signed inside its hold, however late it arrives.
+  - `OfflineVerifier`, the receiver's check with no network: the server signed the snapshot, the device signed the payment, it's against that hold, the hold is live, and it fits in the allowance with what this receiver already took.
+  - The nightly close of business (00:30 IST): releases expired holds and checks the books.
+- **Proven.** `DeviceRegistryTest` (signature checks), `HoldTest` (withdrawable = balance − holds), `SyncTest`, `OfflinePaymentTest` (signed outside the hold is refused; signed inside but arriving 30 h later settles), `OfflineVerifierTest`, `CloseOfBusinessTest` (expiry with a moved clock).
+- **Found on the way.** A payment signed in the same millisecond as its sync looked earlier than its hold (milliseconds vs microseconds); the hold window now compares in milliseconds.
+- **The open question.** Built with the draft answer: beyond the allowance the payment is refused and **the receiver carries the loss**, as in v1. The receiver's own check stops this for one receiver; a sender paying two receivers from one hold is only caught at the server. Say if you want it the other way.
+- **Not done.** Sync and register have no authentication beyond the device signature on sync; journal lines don't yet store the value date separately from the booking date.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** A receiver can check offline that a payment is backed by real, reserved money.
 - **Built.**
@@ -132,7 +191,17 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - v1 has no devices or sync at all, so this day also defines them.
 - **Open question for you:** who carries the loss when a payment goes beyond the allowance? The draft is "the receiver, as in v1".
 
-### Day 20: spend tags
+### Day 20 (Done): spend tags
+
+- **Built.**
+  - `SpendTag`: clear text beside the seal, `{device key (shown as a 16-hex pseudonym), hold seq, amount, running total}`, signed by the device. An honest device's tags for one hold cover back-to-back ranges of the allowance; **overlapping ranges are the same money spent twice**. The signature means a stranger can't frame a sender with a made-up tag.
+  - Gossip carries the tag, and every phone keeps a `SpendTagBook`: the valid tags it has seen and the senders it has caught.
+  - `OfflinePolicy`, the rule-based baseline: refuse if it doesn't verify, has no matching tag, runs past the allowance, or the sender was seen double-spending; confirm online first if over 2,000 or more than 5 payments from one sender in 10 minutes; otherwise accept.
+- **Proven.** `DoubleSpendInTheMeshTest`: Alice holds 100 and pays Bob 80 and Carol 80; in one basement every phone flags her, an honest sender isn't flagged, a forged tag frames nobody, and **across two basements that never touch, no phone can tell**. `SpendTagTest`, `OfflinePolicyTest` (each rule).
+- **The limit, stated plainly.** Tags only help where the conflicting payments meet. A sender who spends in two basements that never share a phone is caught only at the server (`OVER_ALLOWANCE`), after the receiver has already handed over the goods. Days 22–27 measure how much the risk layer narrows that.
+- **Not done.** The demo's sender (`DemoService`) doesn't tag its packets yet, so the dashboard shows no tags.
+
+**The plan for the day, as written before it:**
 
 - **Goal.** Phones can spot a double-spender when the conflicting payments meet in the mesh.
 - **Built.**
@@ -140,9 +209,23 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - Simple rule-based offline limits. These are the baseline every model has to beat.
 - **Proven.** A simulated double-spend inside one mesh is flagged by the receivers. A cross-basement one is not, and the doc says so.
 
-### Day 21: buffer and review
+### Day 21 (Review done; tag waiting for your approval): buffer and review
 
-PR `v2` → `main` with the real numbers from Days 15–20. After your approval, merge without squashing and tag `v2-protocol`.
+- **Changed from the plan.** There is no `v2` → `main` PR: every day since Day 15 was merged into `main` through its own PR (MeshLedger #2–#13, plus your #5, #9 and #11), each with its numbers. This day is the review of what landed, and the tag.
+- **What Days 15–20 delivered, and the numbers measured.**
+
+  | Day | Delivered | Measured |
+  |---|---|---|
+  | 15 | Swappable claim store that remembers the answer (memory or Redis/Gratis); canonical Base64; unique (sender, nonce); typed outcomes and money rules; Clock | A re-spelled packet settled twice before the fix (`FingerprintTest`, `RespelledPacketTest`) |
+  | 16 | 3 replicas, one Postgres ledger and key; Liquibase; double-entry journal; `/api/books` | Storm, 500 × 3 through nginx: one ledger row per payment, books balanced, on Redis and on Gratis. Lock conflicts had failed 24–28 of 40 payments before ordered locking |
+  | 17 | Claim lease, release on failure, retry on collisions (consumer is yours: [09](09-idempotent-consumer.md)) | `LeaseTest`, `RetryTest` fail without the fixes |
+  | 18 | Reconnect storm on four claim stores | p50 9.2 ms in-memory, 13.5 ms Redis, 13.0 ms Gratis v2; Gratis v1 ignores `NX` |
+  | 19 | Holds, device keys, signed snapshots, value dates, offline verifier, close of business | Signed-inside-the-hold payments settle 30 h late; signed outside are refused |
+  | 20 | Spend tags, per-phone tag book, rule-based offline policy | In one basement every phone flags the double-spender; across two that never meet, none can |
+
+- **Re-checked on `main` after #11** (your claim store on top of Days 16–20): 103 tests pass with none skipped, the Redis and Postgres container tests included; and the Day 16 storm through compose (3 replicas, claims in Gratis `daf8a6a`), 500 payments × 3 copies: 500 ledger rows, books balanced, 500 claims each `DONE <outcome> <reason> <id>` with its 24 h TTL.
+- **Known gaps carried forward.** The Kafka consumer (yours, Day 17); register/sync have no authentication beyond the device's signature on sync; journal lines don't store the value date separately; the demo sender doesn't tag its packets; most of the README is still v1's until Day 29.
+- **The tag.** `v2-protocol` goes on `main` once you approve, as the plan says.
 
 ---
 
@@ -152,8 +235,8 @@ See [The AI layer](05-ai-layer.md) for how each part works.
 
 | Day | Goal | Proven by |
 |---|---|---|
-| **22** | A fraud simulator: thousands of moving phones; honest users, overspenders, double-spenders and mule rings; fixed seeds; a labelled log; split by ring | Same seed gives the same log; every fraud event has a label |
-| **23** | Receiver model: trained in Python, runs in each virtual phone, outputs accept / confirm / refuse | PR-AUC on held-out rings vs the Day 20 rules |
+| **22** (Done) | A fraud simulator: moving phones; honest users, overspenders, double-spenders and mule rings; fixed seeds; a labelled log; split by ring. **Seed 1, 5,000 users, 100 basements, 7 days: 21,421 payments, 6.4% fraud (183 overspends, 700 double-spends, 496 mule payments), byte-identical across runs.** `SimulateCli` writes `train.csv`/`test.csv` | Same seed gives the same log (`FraudSimulatorTest`); every fraud event has a label; no ring on both sides of the split (`SplitTest`) |
+| **23** (Done) | Receiver model: logistic regression on 7 offline features (`ReceiverFeatures`), trained by `ml/train_receiver.py` (Python standard library only) and run in plain Java from `models/receiver-v1.json`. **The format question is answered: JSON weights, no ML runtime.** At 0.5 it flags 0.1% of honest payments, catches 100% of mule and 96% of overspend payments, and only 4% of double-spends, which cross basements and can't be seen offline | PR-AUC, model vs Day 20 rules: **0.901 vs 0.563** on held-out rings (seed 1); 0.889 vs 0.526 and 0.871 vs 0.506 on new worlds (seeds 2, 3). Caveat: the simulator's fraud has tells (mules move ~950, double-spenders 80% of the allowance), so these are upper bounds on what real data would give |
 | **24** | Server risk consumer: WINCR velocity keyed by signedAt, fan-in/fan-out, bridge spikes and withholding, repeat overspenders; LightGBM via ONNX Runtime; a case queue | PR-AUC vs rules; the time it adds per payment |
 | **25** | AI investigator over MCP with read-only tools; case reports that cite IDs | Right ring members named; **zero invented transaction IDs**. LLM choice: ask on the day (a local Ollama model is fine) |
 | **26** | Bloom-filter blocklist built by Gratis, downloaded on sync; a hit means "confirm first" | False-positive rate vs filter size |
@@ -198,7 +281,5 @@ The Fineract additions are small and live inside their days. If one of them sque
 
 | Question | Needed by |
 |---|---|
-| Property name for the claim store | Day 15 |
 | Who carries the loss beyond the allowance | Day 19 |
-| Model format for the on-phone receiver model | Day 23 |
 | Which LLM for the investigator | Day 25 |

@@ -4,6 +4,8 @@ A Spring Boot backend that demonstrates **offline UPI payments routed through a 
 
 This repo is the **server side** of that system, plus a software simulator of the mesh so you can demo the whole flow on a single laptop without any real Bluetooth hardware.
 
+> **v2 in progress.** Days 15–20 of the [roadmap](docs/07-roadmap.md) are built: a swappable claim store, three replicas on one Postgres ledger with double-entry books, a reconnect-storm benchmark, signed allowances (holds and device keys) and spend tags. Most of this README still walks through v1; it is rewritten on Day 29. The API reference below is current.
+
 > **Where this came from.** MeshLedger started life as my earlier project, RupeeRelay. The `v1-baseline` tag is that code rebuilt here step by step, renamed but with the same behaviour. Everything after it is v2.
 
 ## Docs
@@ -348,7 +350,11 @@ src/test/java/com/meshledger/
 | POST | `/api/mesh/flush` | Bridges with internet upload to backend (parallel) |
 | POST | `/api/mesh/reset` | Clear the mesh, and the claims if they are in memory |
 | POST | `/api/bridge/ingest` | **The production endpoint.** Real bridges POST here |
-| GET | `/h2-console` | Browse the in-memory database |
+| POST | `/api/device/register` | A phone registers its Ed25519 public key for an account (Day 19) |
+| POST | `/api/device/sync` | A device, signed, asks for an offline allowance: a hold, and a snapshot the server signed (Day 19) |
+| GET | `/api/books` | Do the books balance? 200 with the totals, or 409 with the problems (Day 16) |
+| GET | `/api/ledger/summary` | Ledger rows by status, for benchmarks (Day 18) |
+| GET | `/h2-console` | Browse the in-memory database (not with the `postgres` profile) |
 
 H2 console login: JDBC URL `jdbc:h2:mem:meshledger`, username `sa`, no password.
 
@@ -368,7 +374,7 @@ X-Hop-Count: 3
 }
 ```
 
-Response:
+Response (HTTP 200, unless noted):
 ```json
 {
   "outcome": "SETTLED",
@@ -382,11 +388,13 @@ Response:
 | `outcome` | HTTP | Meaning | `reason` |
 |---|---|---|---|
 | `SETTLED` | 200 | Money moved; `transactionId` is the ledger row | — |
-| `REJECTED` | 200 | A final no, recorded as a `REJECTED` ledger row | `INSUFFICIENT_FUNDS` |
+| `REJECTED` | 200 | A final no, recorded as a `REJECTED` ledger row | `INSUFFICIENT_FUNDS`, `OVER_ALLOWANCE` |
 | `DUPLICATE` | 200 | Already handled: `original`, `reason` and `transactionId` are the first copy's | the first copy's, or `ALREADY_IN_LEDGER` |
 | `IN_PROGRESS` | 425 | Another copy is being processed: send it again later | — |
-| `INVALID` | 200 | Can never settle, nothing moved | `BAD_ENCODING`, `DECRYPTION_FAILED`, `STALE_PACKET`, `FUTURE_DATED`, `UNKNOWN_ACCOUNT`, `BAD_AMOUNT`, `BAD_NONCE` |
+| `INVALID` | 200 | Can never settle, nothing moved | `BAD_ENCODING`, `DECRYPTION_FAILED`, `STALE_PACKET`, `FUTURE_DATED`, `UNKNOWN_ACCOUNT`, `BAD_AMOUNT`, `BAD_NONCE`, `BAD_SIGNATURE`, `NO_SUCH_HOLD`, `SIGNED_OUTSIDE_HOLD` |
 | `ERROR` | 503 | Something broke, nothing moved, the claim was released: send it again | `INTERNAL_ERROR` |
+
+The full list is `service/Outcome.java` and `service/Reason.java`.
 
 ---
 

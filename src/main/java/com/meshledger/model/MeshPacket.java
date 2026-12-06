@@ -31,6 +31,10 @@ public class MeshPacket {
     @NotBlank
     private String ciphertext; // base64(RSA-encrypted AES key + AES-GCM ciphertext)
 
+    // Clear text beside the seal (Day 20): the sender's running total for its hold, so relays can spot a double-spend.
+    // Null on demo packets. The server doesn't rely on it; it settles from what's inside the seal.
+    private com.meshledger.crypto.SpendTag spendTag;
+
     public MeshPacket() {}
 
     public String getPacketId() { return packetId; }
@@ -44,4 +48,7 @@ public class MeshPacket {
 
     public String getCiphertext() { return ciphertext; }
     public void setCiphertext(String ciphertext) { this.ciphertext = ciphertext; }
+
+    public com.meshledger.crypto.SpendTag getSpendTag() { return spendTag; }
+    public void setSpendTag(com.meshledger.crypto.SpendTag spendTag) { this.spendTag = spendTag; }
 }

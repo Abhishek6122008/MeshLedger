@@ -1,0 +1,23 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-transactions
+      author: abhishek
+      changes:
+        - createTable:
+            tableName: transactions
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: packet_hash, type: VARCHAR(64), constraints: { nullable: false, unique: true, uniqueConstraintName: uk_packet_hash } }
+              - column: { name: sender_vpa, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: receiver_vpa, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: nonce, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: amount, type: "NUMERIC(19, 2)", constraints: { nullable: false } }
+              - column: { name: signed_at, type: "TIMESTAMP WITH TIME ZONE", constraints: { nullable: false } }
+              - column: { name: settled_at, type: "TIMESTAMP WITH TIME ZONE", constraints: { nullable: false } }
+              - column: { name: bridge_node_id, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: hop_count, type: INT, constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(16), constraints: { nullable: false } }
+        - addUniqueConstraint:
+            tableName: transactions
+            columnNames: sender_vpa, nonce
+            constraintName: uk_sender_nonce

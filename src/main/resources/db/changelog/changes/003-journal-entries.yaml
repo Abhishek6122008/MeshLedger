@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: 003-journal-entries
+      author: abhishek
+      changes:
+        - createTable:
+            tableName: journal_entries
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: transaction_id, type: BIGINT, constraints: { foreignKeyName: fk_journal_transaction, references: transactions(id) } }
+              - column: { name: account_vpa, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: direction, type: VARCHAR(6), constraints: { nullable: false } }
+              - column: { name: amount, type: "NUMERIC(19, 2)", constraints: { nullable: false } }
+              - column: { name: posted_at, type: "TIMESTAMP WITH TIME ZONE", constraints: { nullable: false } }
+        - createIndex:
+            tableName: journal_entries
+            indexName: idx_journal_account
+            columns:
+              - column: { name: account_vpa }
+        - sql:
+            comment: A line's amount is always positive; the direction says which way it moves.
+            sql: ALTER TABLE journal_entries ADD CONSTRAINT ck_journal_amount_positive CHECK (amount > 0)

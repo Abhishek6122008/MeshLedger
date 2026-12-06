@@ -24,6 +24,11 @@ public class PaymentInstruction {
     private String nonce;     // UUID, unique per payment intent
     private Long signedAt;    // epoch millis, when sender signed
 
+    // Set when a registered device signed the payment against one of its holds (Day 19); null on demo payments.
+    private String deviceId;
+    private Long holdSeq;
+    private String deviceSignature; // Ed25519 over signedText()
+
     public PaymentInstruction() {}
 
     public PaymentInstruction(String senderVpa, String receiverVpa, BigDecimal amount,
@@ -53,4 +58,23 @@ public class PaymentInstruction {
 
     public Long getSignedAt() { return signedAt; }
     public void setSignedAt(Long signedAt) { this.signedAt = signedAt; }
+
+    public String getDeviceId() { return deviceId; }
+    public void setDeviceId(String deviceId) { this.deviceId = deviceId; }
+
+    public Long getHoldSeq() { return holdSeq; }
+    public void setHoldSeq(Long holdSeq) { this.holdSeq = holdSeq; }
+
+    public String getDeviceSignature() { return deviceSignature; }
+    public void setDeviceSignature(String deviceSignature) { this.deviceSignature = deviceSignature; }
+
+    /** Signed by a device: it names its device and hold, and carries the device's signature. */
+    public boolean deviceSigned() { return deviceId != null; }
+
+    /** The exact text the device signs: every field that decides where money goes, in a fixed order. */
+    public String signedText() {
+        return String.join("|", "meshledger-payment-v1", String.valueOf(deviceId), String.valueOf(holdSeq),
+                senderVpa, receiverVpa, amount == null ? "null" : amount.setScale(2, java.math.RoundingMode.UNNECESSARY).toPlainString(),
+                nonce, String.valueOf(signedAt));
+    }
 }
