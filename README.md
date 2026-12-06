@@ -95,7 +95,18 @@ On Mac/Linux:
 ./mvnw test
 ```
 
-The interesting one is `IdempotencyConcurrencyTest` — it fires three threads delivering the same packet simultaneously and asserts that exactly one settles.
+The interesting one is `IdempotencyConcurrencyTest` — it fires three threads delivering the same packet simultaneously and asserts that exactly one settles. `RedisIdempotencyConcurrencyTest` does the same with the claims in a real Redis; it needs Docker and is skipped without it.
+
+### Run with the claims in Redis
+
+One server can keep its claims in memory. Several servers behind a load balancer must share them, so they go in Redis (or [Gratis](https://github.com/Abhishek6122008/Gratis), which speaks the same protocol):
+
+```bash
+docker compose up -d redis
+./mvnw spring-boot:run -Dspring-boot.run.arguments=--upi.mesh.idempotency.store=redis
+```
+
+`upi.mesh.redis.url` (default `redis://localhost:6379`) says where Redis is. `docker-compose.yml` also has Postgres (on host port 5433) and Kafka, for the shared ledger and the queue that come next.
 
 ---
 
@@ -183,12 +194,12 @@ This test creates one packet, fires 3 threads at `BridgeIngestionService.ingest(
 │  /api/bridge/ingest                                                     │
 │       │                                                                 │
 │       ▼                                                                 │
-│  [1] hash ciphertext (SHA-256)                                          │
+│  [1] decode (canonical Base64 only), SHA-256 of the bytes               │
 │       │                                                                 │
 │       ▼                                                                 │
-│  [2] IdempotencyService.claim(hash)  ◀── atomic putIfAbsent (≈ Redis    │
-│       │                                  SETNX). Duplicates rejected    │
-│       │                                  here, before any work.         │
+│  [2] IdempotencyStore.claim(hash)    ◀── atomic (memory, or Redis       │
+│       │                                  SET NX). Duplicates get the    │
+│       │                                  first copy's answer here.      │
 │       ▼                                                                 │
 │  [3] HybridCryptoService.decrypt(ciphertext)                            │
 │       │       (RSA-OAEP unwraps AES key, AES-GCM decrypts payload       │
@@ -232,24 +243,33 @@ Three bridge nodes hold the same packet. They all walk outside at the same insta
 
 **Solution: Atomic compare-and-set on the ciphertext hash.**
 
-The very first thing the server does on receiving a packet is compute `SHA-256(ciphertext)` and try to "claim" that hash:
+The very first thing the server does on receiving a packet is decode the ciphertext (only the canonical Base64 spelling is accepted), compute `SHA-256` of the bytes, and try to "claim" that hash in the `IdempotencyStore`:
 
 ```java
-// IdempotencyService.java
-Instant prev = seen.putIfAbsent(packetHash, now);
-return prev == null;  // true = first claimer, false = duplicate
+// InMemoryIdempotencyStore.java: compute runs atomically per key
+Held held = claims.compute(key, (k, old) -> {
+    if (old != null && now.isBefore(old.expiresAt())) return old;   // taken: hand back its record
+    first[0] = true;
+    return new Held(ClaimRecord.IN_PROGRESS, now.plus(ttl));
+});
 ```
 
-`ConcurrentHashMap.putIfAbsent` is atomic. Even if 100 threads call it at the exact same nanosecond, exactly one returns `null` (the first claimer) and the rest return the existing entry. Only the first claimer proceeds to decrypt and settle. The rest are short-circuited as `DUPLICATE_DROPPED`.
+Even if 100 threads claim the same hash at the same instant, exactly one is first. Only the first claimer proceeds to decrypt and settle, and then the claim records its answer. A later copy gets `DUPLICATE` with that original answer (outcome, reason, transaction id), or `IN_PROGRESS` while the first copy is still running. If settling crashes, the claim is released, so the packet isn't blocked.
+
+The Redis store does the same with one key per claim, `meshledger:claim:<hash>`:
+
+| Step | Command sent |
+|---|---|
+| claim | `SET meshledger:claim:<hash> IN_PROGRESS EX 86400 NX`, then `GET` if it was taken |
+| record the answer | `SET meshledger:claim:<hash> "DONE SETTLED - 42" EX 86400` |
+| release after a crash | `DEL meshledger:claim:<hash>` |
 
 **Why hash the ciphertext, not the packetId or the cleartext?**
 - `packetId` can be rewritten by a malicious intermediate. Two copies of the same payment could have different packetIds. Bad key.
 - The cleartext requires decryption first. We want to dedupe *before* spending CPU on RSA.
 - The ciphertext is authenticated by GCM, so any tampering is detectable on decrypt. Two legitimate deliveries of the same payment have byte-identical ciphertexts (AES is deterministic for a given key+IV+plaintext, and the same packet means the same key+IV+plaintext).
 
-In production this `ConcurrentHashMap` becomes Redis: `SET key NX EX 86400`. Same semantics, distributed across replicas.
-
-There's also a defense-in-depth fallback: `transactions.packet_hash` has a unique index. If the cache layer ever fails and two settlements somehow try to write the same hash, the database rejects the second one.
+There's also a defense-in-depth fallback: `transactions.packet_hash` has a unique index, and so does `(sender_vpa, nonce)`. If the claim store ever fails, or the same payment is sealed a second time (new bytes, so a new hash, but the same nonce), the database rejects the second row and the bridge gets `DUPLICATE / ALREADY_IN_LEDGER`.
 
 ### Problem 3: Replay attacks
 
@@ -294,9 +314,14 @@ MeshLedger/
         │   ├── DemoService.java             Seeds accounts, simulates a sender phone
         │   ├── VirtualDevice.java           One simulated phone in the mesh
         │   ├── MeshSimulatorService.java    Gossip protocol across virtual devices
-        │   ├── IdempotencyService.java      ConcurrentHashMap = JVM-local Redis SETNX
+        │   ├── Outcome.java / Reason.java   What happened to a packet, and why
         │   ├── SettlementService.java       @Transactional debit + credit + ledger insert
         │   └── BridgeIngestionService.java  THE pipeline: hash → claim → decrypt → freshness → settle
+        │
+        ├── idempotency/                     ── The claim store ("seen it" list)
+        │   ├── IdempotencyStore.java        claim / complete / release, chosen by upi.mesh.idempotency.store
+        │   ├── InMemoryIdempotencyStore.java  ConcurrentHashMap (the default, one server)
+        │   └── RedisIdempotencyStore.java   SET NX EX in Redis or Gratis (shared by replicas)
         │
         ├── controller/                      ── HTTP layer
         │   ├── ApiController.java           All REST endpoints
@@ -323,7 +348,7 @@ src/test/java/com/meshledger/
 | POST | `/api/demo/send` | Simulate sender phone — encrypt + inject packet |
 | POST | `/api/mesh/gossip` | Run one round of gossip across the mesh |
 | POST | `/api/mesh/flush` | Bridges with internet upload to backend (parallel) |
-| POST | `/api/mesh/reset` | Clear mesh + idempotency cache |
+| POST | `/api/mesh/reset` | Clear the mesh, and the claims if they are in memory |
 | POST | `/api/bridge/ingest` | **The production endpoint.** Real bridges POST here |
 | POST | `/api/device/register` | A phone registers its Ed25519 public key for an account (Day 19) |
 | POST | `/api/device/sync` | A device, signed, asks for an offline allowance: a hold, and a snapshot the server signed (Day 19) |
@@ -360,14 +385,14 @@ Response (HTTP 200, unless noted):
 }
 ```
 
-| `outcome` | Meaning | `reason` (examples) |
-|---|---|---|
-| `SETTLED` | Money moved; `transactionId` is the ledger row | — |
-| `REJECTED` | A final no, recorded in the ledger | `INSUFFICIENT_FUNDS`, `OVER_ALLOWANCE` |
-| `DUPLICATE` | Already handled; `original`, `reason` and `transactionId` are the first copy's answer | `ALREADY_IN_LEDGER` |
-| `IN_PROGRESS` | Another copy is being processed right now: send this one again later (**HTTP 425**) | — |
-| `INVALID` | Can never settle | `BAD_ENCODING`, `DECRYPTION_FAILED`, `STALE_PACKET`, `UNKNOWN_ACCOUNT`, `BAD_AMOUNT`, `BAD_NONCE`, `BAD_SIGNATURE`, `NO_SUCH_HOLD`, `SIGNED_OUTSIDE_HOLD` |
-| `ERROR` | Something broke before an answer; the claim was released: send it again (**HTTP 503**) | `INTERNAL_ERROR` |
+| `outcome` | HTTP | Meaning | `reason` |
+|---|---|---|---|
+| `SETTLED` | 200 | Money moved; `transactionId` is the ledger row | — |
+| `REJECTED` | 200 | A final no, recorded as a `REJECTED` ledger row | `INSUFFICIENT_FUNDS`, `OVER_ALLOWANCE` |
+| `DUPLICATE` | 200 | Already handled: `original`, `reason` and `transactionId` are the first copy's | the first copy's, or `ALREADY_IN_LEDGER` |
+| `IN_PROGRESS` | 425 | Another copy is being processed: send it again later | — |
+| `INVALID` | 200 | Can never settle, nothing moved | `BAD_ENCODING`, `DECRYPTION_FAILED`, `STALE_PACKET`, `FUTURE_DATED`, `UNKNOWN_ACCOUNT`, `BAD_AMOUNT`, `BAD_NONCE`, `BAD_SIGNATURE`, `NO_SUCH_HOLD`, `SIGNED_OUTSIDE_HOLD` |
+| `ERROR` | 503 | Something broke, nothing moved, the claim was released: send it again | `INTERNAL_ERROR` |
 
 The full list is `service/Outcome.java` and `service/Reason.java`.
 
@@ -381,11 +406,15 @@ mvnw.cmd test      (Windows)
 ./mvnw test        (Mac/Linux)
 ```
 
-The three included tests:
+The main ones:
 
-- **`encryptDecryptRoundTrip`** — sanity-check that hybrid encryption is symmetric.
-- **`tamperedCiphertextIsRejected`** — flip a byte in the ciphertext, verify that `BridgeIngestionService` returns `INVALID` instead of crashing or settling.
-- **`singlePacketDeliveredByThreeBridgesSettlesExactlyOnce`** — the headline test. Three threads, one packet, simultaneous delivery. Asserts exactly one `SETTLED`, two `DUPLICATE_DROPPED`, and that the sender's balance changed by exactly the amount once.
+- **`singlePacketDeliveredByThreeBridgesSettlesExactlyOnce`** (`IdempotencyConcurrencyTest`, and again with Redis in `RedisIdempotencyConcurrencyTest`) — the headline test. Three threads, one packet, simultaneous delivery. Asserts exactly one `SETTLED`, the other two `DUPLICATE` or `IN_PROGRESS`, and that the sender's balance changed by exactly the amount once.
+- **`tamperedCiphertextIsRejected`** and **`encryptDecryptRoundTrip`** — tampering gives `INVALID`; hybrid encryption round-trips.
+- **`FingerprintTest`** — the same payment re-spelled in Base64, or sealed a second time, settles once.
+- **`IngestOutcomesTest`** — an overspend is `REJECTED`, an unknown account is `INVALID / UNKNOWN_ACCOUNT`, and amounts that break the money rules (zero, over 2 decimals, over the limit) are `INVALID / BAD_AMOUNT`.
+- **`ClaimAnswersTest`** — a later copy gets the first copy's answer, and a crash releases the claim so the next copy settles.
+- **`FreshnessTest`** — winds the injected `Clock` to show the 24 h window.
+- **`InMemoryIdempotencyStoreTest`** / **`RedisIdempotencyStoreTest`** — the same store contract on both stores.
 
 ---
 

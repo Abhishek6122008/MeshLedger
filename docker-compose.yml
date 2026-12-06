@@ -1,9 +1,12 @@
-# MeshLedger v2's services.
+# The services MeshLedger can run against, for development and the multi-server days.
+# Start only what you need, for example:
+#   docker compose up -d redis
+#   ./mvnw spring-boot:run -Dspring-boot.run.arguments=--upi.mesh.idempotency.store=redis
 #
-#   docker compose up -d redis                  # just the claim store, for one app run by hand
+# Every image is pinned by digest. Ports are published on 127.0.0.1 only. Postgres is on host port 5433, because
+# 5432 is often taken by a Postgres installed on the machine. Nothing is persisted: `docker compose down` wipes it.
 #
 # Day 16: three replicas sharing one Postgres ledger, one RSA key and one claim store, behind nginx on :8080.
-#
 #   deploy/make-server-key.sh                   # once: the key every replica shares
 #   docker compose --profile replicas up -d --build
 #   java -cp target/meshledger-*.jar -Dloader.main=com.meshledger.tools.Storm \
@@ -11,39 +14,54 @@
 #
 # Claims go to Redis. To use Gratis instead, build an image with Gratis's bench/build-image.sh and run
 #   GRATIS_IMAGE=gratis:<sha> CLAIM_STORE_HOST=gratis docker compose --profile replicas --profile gratis up -d
-services:
-  redis:
-    image: redis:8.2.2
-    ports: ["6379:6379"]
+name: meshledger
 
+services:
+  # The shared claim store (upi.mesh.idempotency.store=redis). Persistence off, like the benchmarks.
+  redis:
+    image: redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 15
+
+  # Gratis in Redis's place (CLAIM_STORE_HOST=gratis), on host port 6380.
   gratis:
     profiles: [gratis]
     image: ${GRATIS_IMAGE:-gratis:latest}
-    ports: ["6380:6379"]
+    ports: ["127.0.0.1:6380:6379"]
 
+  # The shared ledger for several app servers (in-memory H2 lives inside one JVM).
   postgres:
-    image: postgres:17.6
+    image: postgres:18.3@sha256:7e32e9833a6fb1c92c32552794cb6ed569d51b445a54907d35fc112ef39684db
     environment:
       POSTGRES_DB: meshledger
       POSTGRES_USER: meshledger
-      POSTGRES_PASSWORD: meshledger
-    ports: ["5432:5432"]
+      POSTGRES_PASSWORD: meshledger # development only
+    ports: ["127.0.0.1:5433:5432"]
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "meshledger"]
+      test: ["CMD-SHELL", "pg_isready -U meshledger -d meshledger"]
       interval: 2s
-      retries: 30
+      retries: 15
 
+  # The queue between "received" and "settled". One node in KRaft mode (no ZooKeeper), for apps on the host.
   kafka:
-    image: apache/kafka:3.9.1
+    image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-    ports: ["9092:9092"]
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    ports: ["127.0.0.1:9092:9092"]
 
   app1: &app
     profiles: [replicas]
@@ -83,4 +101,4 @@ services:
       app3: { condition: service_healthy }
     volumes:
       - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]

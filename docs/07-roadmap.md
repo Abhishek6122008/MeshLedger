@@ -37,18 +37,6 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 
 ### Day 15 (Done): a claim store you can swap
 
-- **Done so far.**
-  - The `IdempotencyStore` interface, the in-memory store (default) and the Redis store, picked by `upi.mesh.idempotency.store=memory|redis`. Its claim is `SET meshledger:claim:{hash} IN_PROGRESS EX <ttl> NX`, where `{hash}` is the SHA-256 of the ciphertext's *bytes*.
-  - Non-canonical Base64 is refused (`INVALID / BAD_ENCODING`), so a re-spelled packet can't get a second fingerprint. `RespelledPacketTest` reproduces the double settlement without the fix.
-  - Unique `(sender, nonce)` in the ledger: the same payment sealed twice is `DUPLICATE / ALREADY_IN_LEDGER`. No usable nonce is `INVALID / BAD_NONCE`.
-  - Typed `Outcome` and `Reason`: an overspend is `REJECTED / INSUFFICIENT_FUNDS` (it was answered `SETTLED`), an unknown account is `INVALID / UNKNOWN_ACCOUNT` (it was `internal_error`), and the money rules make zero, negative, over-2-decimal or over-limit amounts `INVALID / BAD_AMOUNT`.
-  - `docker-compose.yml` with Redis, Postgres and Kafka. By hand, against `redis:8.2.2` and against Gratis: a packet flushed twice settles once, and the claim key has its 86,400 s TTL.
-  - The claim remembers its answer (`SET … "DONE <outcome> <reason> <txId>" EX 86400` in Redis), and a duplicate is told the original's outcome (`original`), reason and transaction id. A copy that arrives mid-payment gets `IN_PROGRESS` (HTTP 425), and a crash answers `ERROR` (HTTP 503) and releases the claim.
-  - A `Clock` bean; `FreshnessTest` moves it to check the 24 h window.
-  - `RedisClaimStoreTest` runs every concurrency case on `redis:8.2.2` via Testcontainers (skipped without Docker), and on any image with `-Dclaimstore.image`. On Gratis with `SET KEEPTTL` all 5 pass.
-  - **Testcontainers:** as feared, Boot 3.3.5's version can't talk to current Docker. Overriding to 1.21.3 wasn't enough on its own (it still asks for API 1.32); `docker-java.properties` with `api.version=1.44` fixes it.
-  - **Left for Day 17:** the claim's lease. A claim whose holder crashes still blocks its packet until the TTL ends.
-
 - **Goal.** The "seen it" list can live in memory or in Redis, and the code doesn't care which.
 - **Built.**
   - An `IdempotencyStore` interface, extracted from today's `IdempotencyService` rather than rewritten.
@@ -71,7 +59,10 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
 - **Changed from the plan.**
   - The Base64 fix comes *before* the Redis key format is written down, so the documented key is the safe one.
   - Spring Boot 3.3.5 pins an old Testcontainers that probably fails on current Docker. The plan is to override its version in the pom, with no Java change. To be checked on the day.
-- **Property name (was an open question).** `upi.mesh.idempotency.store`, matching the existing `upi.mesh.*` keys. Easy to rename if you prefer the plan's `upimesh.*`.
+- **Decided:** the property is `upi.mesh.idempotency.store` (`memory` or `redis`), matching the existing `upi.mesh.*` keys.
+- **Done differently.**
+  - The Gratis run moves to Day 16. Gratis gets `SET NX` and `DEL` on its Day 8, which runs alongside this day.
+  - A sixth outcome, `ERROR` (HTTP 503), for a crash: the claim is released and the bridge sends the packet again. A refusal is a final answer and is recorded on the claim, so every copy gets the same one.
 
 ### Day 16 (Done): exactly once, across 3 servers
 
