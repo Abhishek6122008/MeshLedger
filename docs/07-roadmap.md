@@ -218,9 +218,23 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - Simple rule-based offline limits. These are the baseline every model has to beat.
 - **Proven.** A simulated double-spend inside one mesh is flagged by the receivers. A cross-basement one is not, and the doc says so.
 
-### Day 21: buffer and review
+### Day 21 (Review done; tag waiting for your approval): buffer and review
 
-PR `v2` → `main` with the real numbers from Days 15–20. After your approval, merge without squashing and tag `v2-protocol`.
+- **Changed from the plan.** There is no `v2` → `main` PR: every day since Day 15 was merged into `main` through its own PR (MeshLedger #2–#13, plus your #5, #9 and #11), each with its numbers. This day is the review of what landed, and the tag.
+- **What Days 15–20 delivered, and the numbers measured.**
+
+  | Day | Delivered | Measured |
+  |---|---|---|
+  | 15 | Swappable claim store that remembers the answer (memory or Redis/Gratis); canonical Base64; unique (sender, nonce); typed outcomes and money rules; Clock | A re-spelled packet settled twice before the fix (`FingerprintTest`, `RespelledPacketTest`) |
+  | 16 | 3 replicas, one Postgres ledger and key; Liquibase; double-entry journal; `/api/books` | Storm, 500 × 3 through nginx: one ledger row per payment, books balanced, on Redis and on Gratis. Lock conflicts had failed 24–28 of 40 payments before ordered locking |
+  | 17 | Claim lease, release on failure, retry on collisions (consumer is yours: [09](09-idempotent-consumer.md)) | `LeaseTest`, `RetryTest` fail without the fixes |
+  | 18 | Reconnect storm on four claim stores | p50 9.2 ms in-memory, 13.5 ms Redis, 13.0 ms Gratis v2; Gratis v1 ignores `NX` |
+  | 19 | Holds, device keys, signed snapshots, value dates, offline verifier, close of business | Signed-inside-the-hold payments settle 30 h late; signed outside are refused |
+  | 20 | Spend tags, per-phone tag book, rule-based offline policy | In one basement every phone flags the double-spender; across two that never meet, none can |
+
+- **Re-checked on `main` after #11** (your claim store on top of Days 16–20): 103 tests pass with none skipped, the Redis and Postgres container tests included; and the Day 16 storm through compose (3 replicas, claims in Gratis `daf8a6a`), 500 payments × 3 copies: 500 ledger rows, books balanced, 500 claims each `DONE <outcome> <reason> <id>` with its 24 h TTL.
+- **Known gaps carried forward.** The Kafka consumer (yours, Day 17); register/sync have no authentication beyond the device's signature on sync; journal lines don't store the value date separately; the demo sender doesn't tag its packets; most of the README is still v1's until Day 29.
+- **The tag.** `v2-protocol` goes on `main` once you approve, as the plan says.
 
 ---
 
