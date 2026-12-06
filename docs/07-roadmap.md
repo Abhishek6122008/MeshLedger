@@ -244,7 +244,7 @@ See [The AI layer](05-ai-layer.md) for how each part works.
 
 | Day | Goal | Proven by |
 |---|---|---|
-| **22** | A fraud simulator: thousands of moving phones; honest users, overspenders, double-spenders and mule rings; fixed seeds; a labelled log; split by ring | Same seed gives the same log; every fraud event has a label |
+| **22** (Done) | A fraud simulator: moving phones; honest users, overspenders, double-spenders and mule rings; fixed seeds; a labelled log; split by ring. **Seed 1, 5,000 users, 100 basements, 7 days: 21,421 payments, 6.4% fraud (183 overspends, 700 double-spends, 496 mule payments), byte-identical across runs.** `SimulateCli` writes `train.csv`/`test.csv` | Same seed gives the same log (`FraudSimulatorTest`); every fraud event has a label; no ring on both sides of the split (`SplitTest`) |
 | **23** | Receiver model: trained in Python, runs in each virtual phone, outputs accept / confirm / refuse | PR-AUC on held-out rings vs the Day 20 rules |
 | **24** | Server risk consumer: WINCR velocity keyed by signedAt, fan-in/fan-out, bridge spikes and withholding, repeat overspenders; LightGBM via ONNX Runtime; a case queue | PR-AUC vs rules; the time it adds per payment |
 | **25** | AI investigator over MCP with read-only tools; case reports that cite IDs | Right ring members named; **zero invented transaction IDs**. LLM choice: ask on the day (a local Ollama model is fine) |
