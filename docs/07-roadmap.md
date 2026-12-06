@@ -245,7 +245,7 @@ See [The AI layer](05-ai-layer.md) for how each part works.
 | Day | Goal | Proven by |
 |---|---|---|
 | **22** (Done) | A fraud simulator: moving phones; honest users, overspenders, double-spenders and mule rings; fixed seeds; a labelled log; split by ring. **Seed 1, 5,000 users, 100 basements, 7 days: 21,421 payments, 6.4% fraud (183 overspends, 700 double-spends, 496 mule payments), byte-identical across runs.** `SimulateCli` writes `train.csv`/`test.csv` | Same seed gives the same log (`FraudSimulatorTest`); every fraud event has a label; no ring on both sides of the split (`SplitTest`) |
-| **23** | Receiver model: trained in Python, runs in each virtual phone, outputs accept / confirm / refuse | PR-AUC on held-out rings vs the Day 20 rules |
+| **23** (Done) | Receiver model: logistic regression on 7 offline features (`ReceiverFeatures`), trained by `ml/train_receiver.py` (Python standard library only) and run in plain Java from `models/receiver-v1.json`. **The format question is answered: JSON weights, no ML runtime.** At 0.5 it flags 0.1% of honest payments, catches 100% of mule and 96% of overspend payments, and only 4% of double-spends, which cross basements and can't be seen offline | PR-AUC, model vs Day 20 rules: **0.901 vs 0.563** on held-out rings (seed 1); 0.889 vs 0.526 and 0.871 vs 0.506 on new worlds (seeds 2, 3). Caveat: the simulator's fraud has tells (mules move ~950, double-spenders 80% of the allowance), so these are upper bounds on what real data would give |
 | **24** | Server risk consumer: WINCR velocity keyed by signedAt, fan-in/fan-out, bridge spikes and withholding, repeat overspenders; LightGBM via ONNX Runtime; a case queue | PR-AUC vs rules; the time it adds per payment |
 | **25** | AI investigator over MCP with read-only tools; case reports that cite IDs | Right ring members named; **zero invented transaction IDs**. LLM choice: ask on the day (a local Ollama model is fine) |
 | **26** | Bloom-filter blocklist built by Gratis, downloaded on sync; a hit means "confirm first" | False-positive rate vs filter size |
@@ -291,5 +291,4 @@ The Fineract additions are small and live inside their days. If one of them sque
 | Question | Needed by |
 |---|---|
 | Who carries the loss beyond the allowance | Day 19 |
-| Model format for the on-phone receiver model | Day 23 |
 | Which LLM for the investigator | Day 25 |

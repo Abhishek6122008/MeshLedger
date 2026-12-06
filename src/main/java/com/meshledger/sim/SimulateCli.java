@@ -10,7 +10,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Writes a simulated, labelled log for the Day 23-27 models: train.csv and test.csv, split by group, into OUT.
+ * Writes a simulated, labelled log for the Day 23-27 models: train.csv and test.csv, split by group, into OUT, and
+ * receiver-train.csv / receiver-test.csv: the same payments as the receiver's offline features (ReceiverFeatures).
  *
  *   java -cp meshledger.jar -Dloader.main=com.meshledger.sim.SimulateCli \
  *        org.springframework.boot.loader.launch.PropertiesLauncher \
@@ -38,6 +39,15 @@ public final class SimulateCli {
         Files.createDirectories(out);
         write(out.resolve("train.csv"), split.train());
         write(out.resolve("test.csv"), split.test());
+        // The receiver's offline view of each payment, worked out over the whole log (a basement doesn't know about
+        // the split), then split the same way, for the Day 23 model.
+        java.util.Set<Long> testIds = new java.util.HashSet<>();
+        for (Payment p : split.test()) testIds.add(p.id());
+        List<ReceiverFeatures.Row> rows = ReceiverFeatures.of(log);
+        Files.write(out.resolve("receiver-train.csv"),
+                ReceiverFeatures.csv(rows.stream().filter(r -> !testIds.contains(r.payment().id())).toList()));
+        Files.write(out.resolve("receiver-test.csv"),
+                ReceiverFeatures.csv(rows.stream().filter(r -> testIds.contains(r.payment().id())).toList()));
 
         System.out.printf("%s: %d payments in %.1f s (seed %d) -> %s%n", config, log.size(),
                 (System.nanoTime() - t0) / 1e9, seed, out);
