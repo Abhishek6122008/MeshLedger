@@ -54,10 +54,28 @@ public final class FraudSimulator {
     public FraudSimulator(Config config) {
         this.config = config;
         this.random = new Random(config.seed());
+        int over = (int) Math.round(config.users() * config.overspenders());
+        int doubles = (int) Math.round(config.users() * config.doubleSpenders());
+        int mules = config.rings() * config.ringSize();
+        if (over + doubles + mules > config.users()) throw new IllegalArgumentException("more fraudsters than users");
         for (int i = 0; i < config.users(); i++) {
             String id = "u" + i;
-            users.add(new User(id, Kind.HONEST, id, random.nextInt(config.basements())));
+            Kind kind = i < over ? Kind.OVERSPENDER : i < over + doubles ? Kind.DOUBLE_SPENDER
+                    : i < over + doubles + mules ? Kind.MULE : Kind.HONEST;
+            String group = kind == Kind.MULE ? "ring-" + (i - over - doubles) / config.ringSize() : id;
+            users.add(new User(id, kind, group, random.nextInt(config.basements())));
         }
+        // A ring starts, and stays, together: its members can only pay each other offline in one basement.
+        for (int r = 0; r < config.rings(); r++) {
+            int home = random.nextInt(config.basements());
+            for (User u : ring(r)) u.basement = home;
+        }
+    }
+
+    List<User> ring(int r) {
+        int first = (int) Math.round(config.users() * config.overspenders())
+                + (int) Math.round(config.users() * config.doubleSpenders()) + r * config.ringSize();
+        return users.subList(first, first + config.ringSize());
     }
 
     /** Runs the whole world and returns the log, in time order. */
@@ -79,20 +97,82 @@ public final class FraudSimulator {
         }
     }
 
-    // A few people walk to another basement each tick.
+    // A few people walk to another basement each tick; a ring walks together.
     void move() {
         for (User u : users) {
-            if (random.nextDouble() < 0.02) u.basement = random.nextInt(config.basements());
+            if (u.kind != Kind.MULE && random.nextDouble() < 0.02) u.basement = random.nextInt(config.basements());
+        }
+        for (int r = 0; r < config.rings(); r++) {
+            if (random.nextDouble() < 0.02) {
+                int to = random.nextInt(config.basements());
+                for (User u : ring(r)) u.basement = to;
+            }
         }
     }
 
     void pay(long minute) {
         for (User u : users) {
-            if (random.nextDouble() < 0.004) honestPayment(u, minute);
+            switch (u.kind) {
+                case HONEST -> { if (random.nextDouble() < 0.004) honestPayment(u, minute); }
+                case OVERSPENDER -> {
+                    if (random.nextDouble() < 0.004) {
+                        if (random.nextDouble() < 0.3) overspend(u, minute);
+                        else honestPayment(u, minute);
+                    }
+                }
+                case DOUBLE_SPENDER -> {
+                    if (minute % MINUTES_PER_DAY == 6 * 60) doubleSpend(u, minute); // once a day, at 06:00
+                    else if (random.nextDouble() < 0.002) honestPayment(u, minute);
+                }
+                case MULE -> { } // rings move money all at once, below
+            }
+        }
+        for (int r = 0; r < config.rings(); r++) {
+            if (random.nextDouble() < 0.02) ringRound(r, minute);
         }
     }
 
-    // 10 to 150, only if it fits in what the hold has left.
+    // Pays past what the hold has left: the spend tag's running total goes over the allowance.
+    void overspend(User u, long minute) {
+        User to = someoneNear(u);
+        if (to == null) return;
+        BigDecimal left = u.allowance.subtract(u.spent);
+        BigDecimal amount = left.max(BigDecimal.ZERO).add(money(50 + random.nextInt(251)));
+        u.spent = u.spent.add(amount);
+        record(minute, u.basement, u, to, amount, u.spent, true, Kind.OVERSPENDER);
+    }
+
+    // Spends most of the allowance in one basement, walks to a basement nobody here touches, and spends the same range
+    // of it again: the second payment's spend tag claims the same running total as the first.
+    void doubleSpend(User u, long minute) {
+        User first = someoneNear(u);
+        if (first == null) return;
+        BigDecimal amount = u.allowance.multiply(new BigDecimal("0.8")).setScale(0, RoundingMode.DOWN).setScale(2);
+        BigDecimal from = u.spent;
+        u.spent = u.spent.add(amount);
+        record(minute, u.basement, u, first, amount, u.spent, false, Kind.DOUBLE_SPENDER);
+        int away = u.basement;
+        while (away == u.basement) away = random.nextInt(config.basements());
+        u.basement = away;
+        User second = someoneNear(u);
+        if (second == null) return;
+        // Same tick: the two basements never touch, so when it happens in between changes nothing anyone can see,
+        // and the log stays in time order.
+        record(minute, u.basement, u, second, amount, from.add(amount), true, Kind.DOUBLE_SPENDER);
+    }
+
+    // Each member pays the next a just-under-limit amount, round the circle, so money ends where it started.
+    void ringRound(int r, long minute) {
+        List<User> members = ring(r);
+        BigDecimal amount = money(900 + random.nextInt(91));
+        for (int i = 0; i < members.size(); i++) {
+            User from = members.get(i), to = members.get((i + 1) % members.size());
+            from.spent = from.spent.add(amount);
+            record(minute, from.basement, from, to, amount, from.spent, true, Kind.MULE);
+        }
+    }
+
+    // 10 to 150, only if it fits in what the hold has left. Anyone's ordinary payment, not only honest users'.
     void honestPayment(User u, long minute) {
         BigDecimal amount = money(10 + random.nextInt(141));
         if (u.spent.add(amount).compareTo(u.allowance) > 0) return;
@@ -110,10 +190,12 @@ public final class FraudSimulator {
         return null;
     }
 
+    // The kind on each line is the sender's; fraud marks this payment, not the person: an overspender's in-limit
+    // payments and a double-spender's first payment of the pair are honest.
     void record(long minute, int basement, User from, User to, BigDecimal amount, BigDecimal cumulative, boolean fraud,
                 Kind label) {
         log.add(new Payment(nextId++, minute, basement, from.id, to.id, amount, from.seq, cumulative, from.allowance,
-                fraud, label, from.group));
+                fraud, from.kind, from.group));
     }
 
     static BigDecimal money(long rupees) {
