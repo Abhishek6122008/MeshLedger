@@ -43,4 +43,15 @@ class LogisticModelTest {
         assertThrows(IllegalArgumentException.class, () -> LogisticModel.read(json, ReceiverFeatures.NAMES));
         assertEquals(0.5, LogisticModel.read(json, new String[] {"a"}).score(new double[] {0}), 1e-12);
     }
+
+    // The server model too must score exactly as Python does on its JSON.
+    @Test
+    void theServerModelScoresWhatPythonComputes() {
+        LogisticModel server = LogisticModel.server();
+        assertArrayEquals(ServerFeatures.NAMES, server.features());
+        assertEquals(0.07444183930646243,
+                server.score(new double[] {0.8, 0.8, 0, 0, Math.log1p(1), 0, Math.log1p(1), 0, 0, 0}), 1e-12);
+        assertEquals(0.9999386057546745,
+                server.score(new double[] {0.5, 1.3, 1, 1, 0, Math.log1p(1), 0, 0, 0, Math.log1p(2)}), 1e-12);
+    }
 }

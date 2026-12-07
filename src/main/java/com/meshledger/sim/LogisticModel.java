@@ -33,6 +33,11 @@ public final class LogisticModel {
         return load("/models/receiver-v1.json", ReceiverFeatures.NAMES);
     }
 
+    /** The server model, src/main/resources/models/server-v1.json, on ServerFeatures (Day 24). */
+    public static LogisticModel server() {
+        return load("/models/server-v1.json", ServerFeatures.NAMES);
+    }
+
     static LogisticModel load(String resource, String[] expected) {
         try (InputStream in = LogisticModel.class.getResourceAsStream(resource)) {
             if (in == null) throw new IllegalStateException("no model at " + resource);
