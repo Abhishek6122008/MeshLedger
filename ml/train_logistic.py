@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Train the Day 23 receiver model: a logistic regression on ReceiverFeatures, written as JSON for Java to run.
+"""Train a logistic regression on a feature CSV (the columns before `fraud`), written as JSON for LogisticModel to run:
+the Day 23 receiver model on ReceiverFeatures, and the Day 24 server model on ServerFeatures.
 
 Standard library only, so it runs anywhere Python 3.9+ does, with nothing to install, and gives the same model every
 time for the same input (no randomness: the weights start at zero and full-batch gradient descent is deterministic).
 
-    python3 ml/train_receiver.py bench/results/sim/receiver-train.csv src/main/resources/models/receiver-v1.json
+    python3 ml/train_logistic.py bench/results/sim/receiver-train.csv src/main/resources/models/receiver-v1.json
+    python3 ml/train_logistic.py bench/results/sim/server-train.csv src/main/resources/models/server-v1.json
 """
 import csv
 import json

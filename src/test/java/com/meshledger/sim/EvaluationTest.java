@@ -42,7 +42,7 @@ class EvaluationTest {
         java.util.Set<Long> test = new java.util.HashSet<>();
         for (Payment p : Split.byGroup(log, 0.3, 1).test()) test.add(p.id());
         var rows = ReceiverFeatures.of(log).stream().filter(r -> test.contains(r.payment().id())).toList();
-        Evaluation.Report r = Evaluation.compare("held out", rows, ReceiverModel.bundled());
+        Evaluation.Report r = Evaluation.compare("held out", rows, LogisticModel.receiver());
         assertTrue(r.model() > r.rules(), "model " + r.model() + " vs rules " + r.rules());
     }
 }

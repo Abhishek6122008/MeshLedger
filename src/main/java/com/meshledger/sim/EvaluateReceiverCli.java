@@ -14,7 +14,7 @@ import java.util.Set;
 public final class EvaluateReceiverCli {
 
     public static void main(String[] args) {
-        ReceiverModel model = ReceiverModel.bundled();
+        LogisticModel model = LogisticModel.receiver();
         System.out.println("PR-AUC (average precision), higher is better; share of fraud = what knowing nothing scores");
         for (long seed : new long[] {1, 2, 3}) {
             List<Payment> log = new FraudSimulator(cli(seed)).run();

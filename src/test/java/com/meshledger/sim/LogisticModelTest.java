@@ -4,9 +4,9 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class ReceiverModelTest {
+class LogisticModelTest {
 
-    private final ReceiverModel model = ReceiverModel.bundled();
+    private final LogisticModel model = LogisticModel.receiver();
 
     // Java must score exactly as the Python that trained it: these were computed in Python from the same JSON.
     @Test
@@ -26,13 +26,21 @@ class ReceiverModelTest {
     @Test
     void thresholdsMapTheScoreToThreeAnswers() {
         double[] x = {0.8, 0.8, 0, 0, Math.log1p(1), 0, 0}; // scores about 0.21
-        assertEquals(ReceiverModel.Decision.ACCEPT, model.decide(x, 0.5, 0.9));
-        assertEquals(ReceiverModel.Decision.CONFIRM, model.decide(x, 0.2, 0.9));
-        assertEquals(ReceiverModel.Decision.REFUSE, model.decide(x, 0.1, 0.2));
+        assertEquals(LogisticModel.Decision.ACCEPT, model.decide(x, 0.5, 0.9));
+        assertEquals(LogisticModel.Decision.CONFIRM, model.decide(x, 0.2, 0.9));
+        assertEquals(LogisticModel.Decision.REFUSE, model.decide(x, 0.1, 0.2));
     }
 
     @Test
     void theFeaturesMustMatchWhatTheModelWasTrainedOn() {
         assertArrayEquals(ReceiverFeatures.NAMES, model.features());
+    }
+
+    @Test
+    void aModelTrainedOnOtherFeaturesIsRefused() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                "{\"features\":[\"a\"],\"mean\":[0],\"std\":[1],\"weights\":[1],\"bias\":0}");
+        assertThrows(IllegalArgumentException.class, () -> LogisticModel.read(json, ReceiverFeatures.NAMES));
+        assertEquals(0.5, LogisticModel.read(json, new String[] {"a"}).score(new double[] {0}), 1e-12);
     }
 }
