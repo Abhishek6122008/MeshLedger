@@ -37,7 +37,7 @@ public final class Evaluation {
     }
 
     /**
-     * The Day 20 rules on the receiver's features, as a score: 1 refuse (running total past the allowance, or a
+     * The Day 20 rules on the receiver's features (or the server's, whose first five mean the same), as a score: 1 refuse (running total past the allowance, or a
      * conflicting tag seen), 0.5 confirm (more than 5 payments from the sender in the window the features carry, an
      * hour), 0 accept. The one-payment-over-2,000 rule never fires in the simulator, whose payments stay under 1,300.
      */
@@ -49,7 +49,7 @@ public final class Evaluation {
 
     public record Report(String name, int payments, int fraud, double model, double rules) {}
 
-    public static Report compare(String name, List<ReceiverFeatures.Row> rows, ReceiverModel model) {
+    public static Report compare(String name, List<ReceiverFeatures.Row> rows, LogisticModel model) {
         double[] m = new double[rows.size()], r = new double[rows.size()];
         boolean[] f = new boolean[rows.size()];
         int frauds = 0;
@@ -63,7 +63,7 @@ public final class Evaluation {
     }
 
     /** Which share of each kind's fraud scores at or above the threshold, and of honest payments (false alarms). */
-    public static List<String> recallByKind(List<ReceiverFeatures.Row> rows, ReceiverModel model, double threshold) {
+    public static List<String> recallByKind(List<ReceiverFeatures.Row> rows, LogisticModel model, double threshold) {
         List<String> out = new ArrayList<>();
         for (Kind k : Kind.values()) {
             long total = 0, caught = 0;
