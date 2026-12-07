@@ -97,6 +97,8 @@ After a payment settles, the server can see far more than a phone.
 
 **Output:** a score per payment. Above the threshold, a case opens in the **case queue**.
 
+**What Day 24 built (part 1 of 2).** `ServerFeatures` computes the features above that the simulator can produce: sender velocity (keyed by when the payment was signed), how many basements the sender paid from today, fan-out, fan-in, the reverse pair, repeat overspends, and a conflicting tag from *any* basement. The bridge features wait for a simulator with bridges. The model is a logistic regression again, trained by `ml/train_logistic.py` and run by `LogisticModel` from `models/server-v1.json`, not LightGBM through ONNX Runtime: on this simulator it already scores PR-AUC 0.9996, so a tree model has nothing left to win, and ONNX Runtime would add a native library to the payment path. If real data leaves a gap, LightGBM is the next step. `EvaluateServerCli` has the numbers; the roadmap's Day 24 row has them too.
+
 ## Step 4: the AI investigator (Day 25)
 
 A case says "this looks risky". It doesn't say *why*, or who else is involved.
