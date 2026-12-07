@@ -37,7 +37,7 @@ public final class Evaluation {
     }
 
     /**
-     * The Day 20 rules on the receiver's features, as a score: 1 refuse (running total past the allowance, or a
+     * The Day 20 rules on the receiver's features (or the server's, whose first five mean the same), as a score: 1 refuse (running total past the allowance, or a
      * conflicting tag seen), 0.5 confirm (more than 5 payments from the sender in the window the features carry, an
      * hour), 0 accept. The one-payment-over-2,000 rule never fires in the simulator, whose payments stay under 1,300.
      */

@@ -45,4 +45,20 @@ class EvaluationTest {
         Evaluation.Report r = Evaluation.compare("held out", rows, LogisticModel.receiver());
         assertTrue(r.model() > r.rules(), "model " + r.model() + " vs rules " + r.rules());
     }
+
+    // Day 24's proof: on the same held-out payments the server, seeing every basement, beats the rules run on what it
+    // sees, which beat the receiver's model, which sees one basement. And working out one payment stays cheap.
+    @Test
+    void theServerSeesMoreThanTheReceiver() {
+        java.util.List<Payment> log = new FraudSimulator(EvaluateReceiverCli.cli(1)).run();
+        java.util.Set<Long> test = new java.util.HashSet<>();
+        for (Payment p : Split.byGroup(log, 0.3, 1).test()) test.add(p.id());
+        var seen = ServerFeatures.of(log).stream().filter(r -> test.contains(r.payment().id())).toList();
+        var offline = ReceiverFeatures.of(log).stream().filter(r -> test.contains(r.payment().id())).toList();
+        Evaluation.Report server = Evaluation.compare("server", seen, LogisticModel.server());
+        Evaluation.Report receiver = Evaluation.compare("receiver", offline, LogisticModel.receiver());
+        assertTrue(server.model() > server.rules() && server.rules() > receiver.model(),
+                "server " + server.model() + ", rules on its features " + server.rules() + ", receiver " + receiver.model());
+        assertTrue(EvaluateServerCli.microsPerPayment(log, LogisticModel.server()) < 1_000, "under a millisecond each");
+    }
 }
