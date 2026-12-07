@@ -78,8 +78,13 @@ public final class ReceiverFeatures {
 
     /** Features, then the label and group, one line per payment. */
     public static List<String> csv(List<Row> rows) {
+        return csv(NAMES, rows);
+    }
+
+    /** The same for rows of other features, such as ServerFeatures'. */
+    public static List<String> csv(String[] names, List<Row> rows) {
         List<String> lines = new ArrayList<>(rows.size() + 1);
-        lines.add(String.join(",", NAMES) + ",fraud,kind,group");
+        lines.add(String.join(",", names) + ",fraud,kind,group");
         for (Row r : rows) {
             StringBuilder line = new StringBuilder();
             for (double v : r.x()) line.append(v).append(',');
