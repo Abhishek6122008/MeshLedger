@@ -13,3 +13,5 @@ databaseChangeLog:
       file: db/changelog/changes/005-devices.yaml
   - include:
       file: db/changelog/changes/006-holds.yaml
+  - include:
+      file: db/changelog/changes/007-risk-cases.yaml
