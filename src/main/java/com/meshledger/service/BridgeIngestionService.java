@@ -43,6 +43,10 @@ public class BridgeIngestionService {
     @Autowired private Clock clock;
 
     @Autowired private ValueDates valueDates;
+    @Autowired private com.meshledger.risk.RiskService risk;
+
+    @Value("${upi.mesh.risk.enabled:true}")
+    private boolean riskEnabled;
 
     @Value("${upi.mesh.idempotency-ttl-seconds:86400}")
     private long ttlSeconds;
@@ -141,6 +145,7 @@ public class BridgeIngestionService {
             log.info("Packet {} is already in the ledger", shortHash);
             return new IngestResult(Outcome.DUPLICATE, packetHash, Reason.ALREADY_IN_LEDGER, null, null);
         }
+        assess(instruction, tx);
         if (tx.getStatus() == Transaction.Status.REJECTED) {
             return IngestResult.rejected(packetHash,
                     tx.getRejectReason() != null ? tx.getRejectReason() : Reason.INSUFFICIENT_FUNDS, tx);
@@ -171,6 +176,16 @@ public class BridgeIngestionService {
                     throw e;
                 }
             }
+        }
+    }
+
+    // The risk check runs after the money has moved and can't change the answer: if it fails, the payment stands.
+    private void assess(PaymentInstruction instruction, Transaction tx) {
+        if (!riskEnabled) return;
+        try {
+            risk.observe(instruction, tx);
+        } catch (RuntimeException e) {
+            log.error("Risk check failed for transaction {}: {}", tx.getId(), e.getMessage(), e);
         }
     }
 
