@@ -72,6 +72,22 @@ public final class LogisticModel {
         return z >= 0 ? 1 / (1 + Math.exp(-z)) : Math.exp(z) / (1 + Math.exp(z));
     }
 
+    /**
+     * The features that pushed this payment's score up the most, biggest first, at most {@code n}: each one's share of
+     * the score before the sigmoid, weight times how far the feature is from its training mean. A case shows these so a
+     * person (or the Day 25 investigator) can see why it opened.
+     */
+    public java.util.List<String> reasons(double[] x, int n) {
+        java.util.List<Integer> up = new java.util.ArrayList<>();
+        double[] part = new double[weights.length];
+        for (int j = 0; j < weights.length; j++) {
+            part[j] = weights[j] * (x[j] - mean[j]) / std[j];
+            if (part[j] > 0) up.add(j);
+        }
+        up.sort((a, b) -> Double.compare(part[b], part[a]));
+        return up.stream().limit(n).map(j -> features[j]).toList();
+    }
+
     /** At or above {@code refuseAt}, refuse; at or above {@code confirmAt}, wait for an online check; else accept. */
     public Decision decide(double[] x, double confirmAt, double refuseAt) {
         double s = score(x);

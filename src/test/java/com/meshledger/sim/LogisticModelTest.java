@@ -54,4 +54,14 @@ class LogisticModelTest {
         assertEquals(0.9999386057546745,
                 server.score(new double[] {0.5, 1.3, 1, 1, 0, Math.log1p(1), 0, 0, 0, Math.log1p(2)}), 1e-12);
     }
+
+    @Test
+    void theReasonsAreTheFeaturesThatPushedTheScoreUp() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"features\":[\"a\",\"b\",\"c\"],"
+                + "\"mean\":[0,0,0],\"std\":[1,1,1],\"weights\":[1,3,-2],\"bias\":0}");
+        LogisticModel m = LogisticModel.read(json, new String[] {"a", "b", "c"});
+        assertEquals(java.util.List.of("b", "a"), m.reasons(new double[] {2, 1, 1}, 3)); // 3 > 2; c pulls down
+        assertEquals(java.util.List.of("b"), m.reasons(new double[] {2, 1, 1}, 1));
+        assertEquals(java.util.List.of(), m.reasons(new double[] {0, 0, 1}, 3));
+    }
 }

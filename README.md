@@ -354,6 +354,8 @@ src/test/java/com/meshledger/
 | POST | `/api/device/sync` | A device, signed, asks for an offline allowance: a hold, and a snapshot the server signed (Day 19) |
 | GET | `/api/books` | Do the books balance? 200 with the totals, or 409 with the problems (Day 16) |
 | GET | `/api/ledger/summary` | Ledger rows by status, for benchmarks (Day 18) |
+| GET | `/api/risk/cases?after=&limit=` | The case queue: payments the server model found suspicious, with their top reasons; pass `next` back as `after` (Day 24) |
+| GET | `/api/risk/stats` | Payments the risk check looked at and scored, cases opened, average time per payment (Day 24) |
 | GET | `/h2-console` | Browse the in-memory database (not with the `postgres` profile) |
 
 H2 console login: JDBC URL `jdbc:h2:mem:meshledger`, username `sa`, no password.

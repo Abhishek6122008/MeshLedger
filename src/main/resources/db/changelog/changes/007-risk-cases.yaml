@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: 007-risk-cases
+      author: abhishek
+      changes:
+        - createTable:
+            tableName: risk_cases
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: transaction_id, type: BIGINT, constraints: { nullable: false, unique: true, uniqueConstraintName: uk_case_transaction, foreignKeyName: fk_case_transaction, references: transactions(id) } }
+              - column: { name: sender_vpa, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: receiver_vpa, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: score, type: DOUBLE PRECISION, constraints: { nullable: false } }
+              - column: { name: reasons, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: model, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(8), constraints: { nullable: false } }
+              - column: { name: opened_at, type: "TIMESTAMP WITH TIME ZONE", constraints: { nullable: false } }
+        - createIndex:
+            tableName: risk_cases
+            indexName: idx_case_sender
+            columns:
+              - column: { name: sender_vpa }
