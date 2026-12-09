@@ -14,6 +14,8 @@
 #
 # Claims go to Redis. To use Gratis instead, build an image with Gratis's bench/build-image.sh and run
 #   GRATIS_IMAGE=gratis:<sha> CLAIM_STORE_HOST=gratis docker compose --profile replicas --profile gratis up -d
+# Day 24: the risk counters stay in each replica's memory unless RISK_COUNTERS=gratis (with the gratis profile), which
+# shares them on Gratis.
 name: meshledger
 
 services:
@@ -74,6 +76,8 @@ services:
       UPI_MESH_IDEMPOTENCY_STORE: redis
       UPI_MESH_REDIS_URL: redis://${CLAIM_STORE_HOST:-redis}:6379
       UPI_MESH_SERVER_KEY_FILE: /run/secrets/server-key.pem
+      UPI_MESH_RISK_COUNTERS: ${RISK_COUNTERS:-memory}
+      UPI_MESH_RISK_GRATIS_URL: redis://gratis:6379
     volumes:
       - ./deploy/server-key.pem:/run/secrets/server-key.pem:ro
     healthcheck:
