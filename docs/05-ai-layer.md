@@ -119,6 +119,15 @@ A case says "this looks risky". It doesn't say *why*, or who else is involved.
 - **Which LLM:** decided on Day 25. A local model through Ollama is one option.
 - **What it cannot do:** reverse a payment, block a user, or close a case. It only writes. A human reads and decides.
 
+**What Day 25 built (part 1 of 2).** The tools and the check, everything that doesn't need a model:
+
+- `InvestigatorTools`: `list_cases`, `get_case`, `get_payment`, `list_payments`, `around_case`. Each runs in a read-only transaction and caps its lists at 100, paged by id. An unknown id is an error, never a guess.
+- `POST /mcp`: the same tools over MCP (JSON-RPC 2.0, protocol `2025-06-18`, JSON answers, `Mcp-Session-Id` from `initialize`). Every tool carries `readOnlyHint`.
+- `CitationCheck` and the `check_report` tool: a report's citations (`tx 1042`, `tx 1042 → 1043`, `transaction #7`) are each checked against the ledger (*invented* if missing) and against what the session's tools returned (*unseen* if real but never shown). A report is clean only with neither.
+
+Still to do: the agent loop on a model, run over simulated rings to score "right ring members named", and a database user without write rights (today it is read-only transactions). `/mcp`, like the other endpoints, has no authentication yet.
+
+
 ## Step 5: the blocklist (Day 26)
 
 A **Bloom filter** is a tiny bit array that answers "have I seen this before?" with either **"definitely not"** or **"maybe"**.
