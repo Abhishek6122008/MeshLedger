@@ -10,8 +10,8 @@ import org.testcontainers.images.builder.ImageFromDockerfile;
  */
 public final class GratisContainers {
 
-    /** Gratis master with sets (#70), GET's WRONGTYPE (#71) and TCP_NODELAY (#72). */
-    public static final String COMMIT = "5d510b258d279cb279a87a5aa15db41ac4dc3ba3";
+    /** Gratis master with sets (#70), GET's WRONGTYPE (#71), TCP_NODELAY (#72) and BF.SCANDUMP/LOADCHUNK (#73). */
+    public static final String COMMIT = "f706b535dd4e5f1088b9c1184a8c557abe426ecc";
 
     private GratisContainers() {
     }

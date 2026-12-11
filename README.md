@@ -351,12 +351,13 @@ src/test/java/com/meshledger/
 | POST | `/api/mesh/reset` | Clear the mesh, and the claims if they are in memory |
 | POST | `/api/bridge/ingest` | **The production endpoint.** Real bridges POST here |
 | POST | `/api/device/register` | A phone registers its Ed25519 public key for an account (Day 19) |
-| POST | `/api/device/sync` | A device, signed, asks for an offline allowance: a hold, and a snapshot the server signed (Day 19) |
+| POST | `/api/device/sync` | A device, signed, asks for an offline allowance: a hold, a snapshot the server signed (Day 19), and the blocklist unless it has that version (Day 26) |
 | GET | `/api/books` | Do the books balance? 200 with the totals, or 409 with the problems (Day 16) |
 | GET | `/api/ledger/summary` | Ledger rows by status, for benchmarks (Day 18) |
 | GET | `/api/risk/cases?after=&limit=` | The case queue: payments the server model found suspicious, with their top reasons; pass `next` back as `after` (Day 24) |
 | GET | `/api/risk/stats` | Payments the risk check looked at and scored, cases opened, average time per payment (Day 24) |
 | POST | `/mcp` | The investigator's read-only tools over MCP (JSON-RPC): cases, payments, who paid whom around a case, and `check_report` for citations (Day 25) |
+| GET | `/api/blocklist` | The blocklist phones get on sync: senders with open cases, as a Bloom filter (Base64), with its version and size (Day 26) |
 | GET | `/h2-console` | Browse the in-memory database (not with the `postgres` profile) |
 
 H2 console login: JDBC URL `jdbc:h2:mem:meshledger`, username `sa`, no password.

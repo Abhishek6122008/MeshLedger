@@ -87,13 +87,28 @@ class OfflinePolicyTest {
         assertEquals("4: double-spend seen in the mesh", v.rule());
     }
 
+    // Day 26: a sender on the blocklist downloaded at sync is confirmed first; the filter can be wrong about an honest
+    // sender, so it never refuses.
     @Test
-    void rule5ABigPaymentWaitsForConfirmation() {
+    void rule5ASenderOnTheBlocklistWaitsForConfirmation() {
+        com.meshledger.blocklist.GratisBloom blocklist = new com.meshledger.blocklist.GratisBloom(0.01, 1000);
+        blocklist.add("alice@demo");
+        OfflinePolicy cautious = new OfflinePolicy(new OfflineVerifier(bank.getPublic()), OfflinePolicy.Limits.DEFAULT,
+                blocklist::mightContain);
+        OfflinePolicy.Verdict v = cautious.decide(snapshot, snapshotSig, pay("100.00"), tag("100.00", "100.00"), book,
+                BigDecimal.ZERO, NOW + 1000);
+        assertEquals(Decision.CONFIRM, v.decision());
+        assertEquals("5: sender on the blocklist", v.rule());
+        assertEquals(Decision.ACCEPT, decide(pay("100.00"), tag("100.00", "200.00")).decision(), "without the list");
+    }
+
+    @Test
+    void rule6ABigPaymentWaitsForConfirmation() {
         assertEquals(Decision.CONFIRM, decide(pay("2000.01"), tag("2000.01", "2000.01")).decision());
     }
 
     @Test
-    void rule6ABurstFromOneSenderWaitsForConfirmation() {
+    void rule7ABurstFromOneSenderWaitsForConfirmation() {
         BigDecimal total = BigDecimal.ZERO;
         Decision last = null;
         for (int i = 0; i < 6; i++) {

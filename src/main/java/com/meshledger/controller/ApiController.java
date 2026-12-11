@@ -35,6 +35,7 @@ public class ApiController {
     @Autowired private BooksCheck books;
     @Autowired private DeviceService devices;
     @Autowired private AllowanceService allowances;
+    @Autowired private com.meshledger.blocklist.BlocklistService blocklist;
 
     // ------------------------------------------------------------------ key
 
@@ -189,7 +190,9 @@ public class ApiController {
         }
     }
 
-    public record SyncRequest(String deviceId, java.math.BigDecimal allowance, long requestedAt, String signature) {}
+    /** {@code blocklistVersion}: the blocklist the phone already has, if any (Day 26); the same one isn't sent again. */
+    public record SyncRequest(String deviceId, java.math.BigDecimal allowance, long requestedAt, String signature,
+                              String blocklistVersion) {}
 
     /**
      * A device asks for an offline allowance: the server holds that much and
@@ -199,7 +202,17 @@ public class ApiController {
     @PostMapping("/device/sync")
     public ResponseEntity<?> sync(@RequestBody SyncRequest req) {
         try {
-            return ResponseEntity.ok(allowances.sync(req.deviceId(), req.allowance(), req.requestedAt(), req.signature()));
+            AllowanceService.Synced synced = allowances.sync(req.deviceId(), req.allowance(), req.requestedAt(), req.signature());
+            // The phone goes offline with its allowance and the current blocklist (Day 26).
+            com.meshledger.blocklist.BlocklistService.Blocklist b = blocklist.current();
+            Map<String, Object> list = new java.util.LinkedHashMap<>();
+            list.put("version", b.version());
+            list.put("entries", b.entries());
+            list.put("errorRate", b.errorRate());
+            if (!b.version().equals(req.blocklistVersion())) {
+                list.put("filter", java.util.Base64.getEncoder().encodeToString(b.filter()));
+            }
+            return ResponseEntity.ok(Map.of("snapshot", synced.snapshot(), "signature", synced.signature(), "blocklist", list));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

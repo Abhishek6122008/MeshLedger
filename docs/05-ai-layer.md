@@ -137,6 +137,9 @@ A **Bloom filter** is a tiny bit array that answers "have I seen this before?" w
 
 Gratis builds the filter from risky senders (`BF.RESERVE`, `BF.ADD`), and phones download it on sync. Because of false positives, **a hit means "confirm first", never "block"**. Day 26 measures the false-positive rate for different filter sizes.
 
+
+**What Day 26 built.** `BlocklistService` takes every sender with an open case and builds a Bloom filter sized for twice as many at 1%, in memory or in Gratis (`upi.mesh.blocklist.builder=gratis`: `BF.RESERVE`, `BF.MADD`, then `BF.SCANDUMP` for the bytes). Its version is a hash of those bytes. `POST /api/device/sync` now answers with the blocklist's version and, unless the phone already has that version, the filter (Base64). On the phone, `GratisBloom` reads the bytes: it is Gratis's filter rebuilt in plain Java, the same hashes and bits, so no Gratis is needed offline. `OfflinePolicy` rule 5 makes a blocklisted sender **CONFIRM**. Measured false positives against size are in the roadmap's Day 26 row. One limit: a phone's list is as old as its last sync, so a sender who gets a case after it isn't on it.
+
 ## Step 6: the headline experiment (Day 27)
 
 The single number that matters is a **trade-off curve**.
