@@ -11,4 +11,8 @@ public interface RiskCaseRepository extends JpaRepository<RiskCase, Long> {
     List<RiskCase> findByIdGreaterThanOrderByIdAsc(long afterId, Limit limit);
 
     List<RiskCase> findBySenderVpa(String senderVpa);
+
+    /** Everyone who sent a payment that has an open case: the Day 26 blocklist. */
+    @org.springframework.data.jpa.repository.Query("select distinct c.senderVpa from RiskCase c where c.status = :status order by c.senderVpa")
+    List<String> senders(@org.springframework.data.repository.query.Param("status") RiskCase.Status status);
 }
