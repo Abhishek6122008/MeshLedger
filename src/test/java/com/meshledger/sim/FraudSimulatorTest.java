@@ -97,4 +97,18 @@ class FraudSimulatorTest {
         assertFalse(senders.isEmpty());
         senders.forEach((ring, s) -> assertEquals(s, receivers.get(ring), ring + " should pay only its own members"));
     }
+
+    // Day 27's harder world: each half of a double-spend as six honest-sized payments, the same 80% in total.
+    @Test
+    void aDoubleSpendCanComeInPieces() {
+        FraudSimulator.Config one = FraudSimulator.Config.small(5), six = one.withDoubleSpendPieces(6);
+        java.util.List<Payment> big = new FraudSimulator(one).run(), small = new FraudSimulator(six).run();
+        java.util.function.Function<java.util.List<Payment>, java.util.List<Payment>> halves = log -> log.stream()
+                .filter(p -> p.kind() == Kind.DOUBLE_SPENDER && p.fraud()).toList();
+        assertTrue(halves.apply(small).size() > 4 * halves.apply(big).size(), "about six payments where there was one");
+        for (Payment p : halves.apply(small)) {
+            assertTrue(p.amount().compareTo(p.allowance().multiply(new java.math.BigDecimal("0.14"))) < 0, p.toString());
+        }
+        assertEquals(1, one.doubleSpendPieces());
+    }
 }

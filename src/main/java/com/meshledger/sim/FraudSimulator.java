@@ -18,8 +18,22 @@ import java.util.Random;
  */
 public final class FraudSimulator {
 
+    /**
+     * {@code doubleSpendPieces}: how many payments a double-spender splits each half of the double-spend into. 1 (the
+     * default) is one payment of 80% of the allowance per basement, which no honest user makes, so it is easy to spot;
+     * 6 spends the same in six honest-sized payments per basement (Day 27's harder world).
+     */
     public record Config(long seed, int users, int basements, int days, double overspenders, double doubleSpenders,
-                         int rings, int ringSize) {
+                         int rings, int ringSize, int doubleSpendPieces) {
+        public Config(long seed, int users, int basements, int days, double overspenders, double doubleSpenders,
+                      int rings, int ringSize) {
+            this(seed, users, basements, days, overspenders, doubleSpenders, rings, ringSize, 1);
+        }
+
+        public Config withDoubleSpendPieces(int pieces) {
+            return new Config(seed, users, basements, days, overspenders, doubleSpenders, rings, ringSize, pieces);
+        }
+
         public static Config small(long seed) {
             return new Config(seed, 2_000, 40, 3, 0.03, 0.02, 10, 4);
         }
@@ -153,21 +167,30 @@ public final class FraudSimulator {
 
     // Spends most of the allowance in one basement, walks to a basement nobody here touches, and spends the same range
     // of it again: the second payment's spend tag claims the same running total as the first.
+    // With doubleSpendPieces above 1, each half is that many payments of an equal share, to anyone nearby.
     void doubleSpend(User u, long minute) {
-        User first = someoneNear(u);
-        if (first == null) return;
-        BigDecimal amount = u.allowance.multiply(new BigDecimal("0.8")).setScale(0, RoundingMode.DOWN).setScale(2);
+        int pieces = config.doubleSpendPieces();
+        BigDecimal total = u.allowance.multiply(new BigDecimal("0.8")).setScale(0, RoundingMode.DOWN).setScale(2);
+        BigDecimal amount = pieces == 1 ? total : total.divide(BigDecimal.valueOf(pieces), 2, RoundingMode.DOWN);
         BigDecimal from = u.spent;
-        u.spent = u.spent.add(amount);
-        record(minute, u.basement, u, first, amount, u.spent, false, Kind.DOUBLE_SPENDER);
+        for (int i = 0; i < pieces; i++) {
+            User first = someoneNear(u);
+            if (first == null) return;
+            u.spent = u.spent.add(amount);
+            record(minute, u.basement, u, first, amount, u.spent, false, Kind.DOUBLE_SPENDER);
+        }
         int away = u.basement;
         while (away == u.basement) away = random.nextInt(config.basements());
         u.basement = away;
-        User second = someoneNear(u);
-        if (second == null) return;
         // Same tick: the two basements never touch, so when it happens in between changes nothing anyone can see,
-        // and the log stays in time order.
-        record(minute, u.basement, u, second, amount, from.add(amount), true, Kind.DOUBLE_SPENDER);
+        // and the log stays in time order. The second half's tags claim the same range of the hold as the first's.
+        BigDecimal claimed = from;
+        for (int i = 0; i < pieces; i++) {
+            User second = someoneNear(u);
+            if (second == null) return;
+            claimed = claimed.add(amount);
+            record(minute, u.basement, u, second, amount, claimed, true, Kind.DOUBLE_SPENDER);
+        }
     }
 
     // Each member pays the next a just-under-limit amount, round the circle, so money ends where it started.
