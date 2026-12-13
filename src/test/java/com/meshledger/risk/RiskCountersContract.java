@@ -10,10 +10,7 @@ import static com.meshledger.risk.RiskCounters.DAY;
 import static com.meshledger.risk.RiskCounters.HOUR;
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * What every RiskCounters must do, kept within one UTC day: Gratis counts people per day, the in-memory version over
- * the 24 hours before, and inside a day the two agree.
- */
+/** What every RiskCounters must do: in memory or on Gratis, the same counts for the same payments. */
 abstract class RiskCountersContract {
 
     abstract RiskCounters counters();
@@ -64,5 +61,14 @@ abstract class RiskCountersContract {
         counters().see(new Event(who("o"), who("b"), "x", T, true));
         counters().see(new Event(who("o"), who("b"), "x", T + DAY * 3, true));
         assertEquals(2, pay("o", "c", "x", T + DAY * 5).senderFlags(), "flags are kept beyond the windows");
+    }
+
+    // The day is the 24 hours before the payment, as in training, so it reaches back across midnight.
+    @Test
+    void theDayIsTheTwentyFourHoursBefore() {
+        long midnight = 1_000 * DAY;
+        pay("a", "b", "bridge-1", midnight - 3 * HOUR);
+        pay("a", "c", "bridge-1", midnight - 30 * HOUR); // over a day before: not counted
+        assertEquals(1, pay("a", "d", "bridge-1", midnight + 3 * HOUR).senderPayees());
     }
 }
