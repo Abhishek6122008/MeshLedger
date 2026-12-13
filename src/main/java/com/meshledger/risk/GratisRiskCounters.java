@@ -22,12 +22,13 @@ import java.util.concurrent.TimeoutException;
  * <ul>
  *   <li>The sender's payments in the hour before: {@code WCOUNT risk:hour:<sender> <t-1h> <t-1>}, then
  *       {@code WINCR risk:hour:<sender> <t> RETAIN <2 days>}. Counted by signing time, as the in-memory version.</li>
- *   <li>Places, payees and payers: a set per person per day ({@code SADD}, {@code SCARD}), expiring after two days.
- *       The day is the UTC day the payment was signed, not the 24 hours before it as in memory and in training: a
- *       set can't be counted over a sliding window, and a person's day is what an analyst reads anyway.</li>
+ *   <li>Places, payees and payers: a set per person per hour ({@code SADD}), counted over the day before with
+ *       {@code SUNION} of the 25 hourly sets from the hour 24 hours back to this one. That is the 24 hours before the
+ *       payment, as in memory and in training, to within the hour: it can include up to an hour more at the far end,
+ *       and payments later in this payment's own hour that arrived first. Each set expires after 26 hours.</li>
  *   <li>Payments the other way and flagged payments: plain counters ({@code GET}, {@code INCR}), kept for good.</li>
  * </ul>
- * Each payment is two round trips, the reads and then the writes, each sent together. Two replicas taking the same
+ * Each payment is two round trips, the reads and then the writes, each sent together. Needs Gratis with SUNION (#75). Two replicas taking the same
  * sender at the same instant may each miss the other's payment; the counts are for scoring, not for money.
  */
 public final class GratisRiskCounters implements RiskCounters, DisposableBean {
@@ -43,6 +44,7 @@ public final class GratisRiskCounters implements RiskCounters, DisposableBean {
 
     static final String PREFIX = "risk:";
     static final long KEEP = 2 * DAY;
+    static final long SET_KEEP = 26 * HOUR;
 
     private final RedisClient client;
     private final StatefulRedisConnection<String, String> connection;
@@ -57,37 +59,38 @@ public final class GratisRiskCounters implements RiskCounters, DisposableBean {
     @Override
     public Seen see(Event e) {
         long t = e.signedAtMillis();
-        long day = Math.floorDiv(t, DAY);
+        long hourOf = Math.floorDiv(t, HOUR);
         String hour = PREFIX + "hour:" + e.sender();
-        String places = PREFIX + "places:" + e.sender() + ":" + day;
-        String payees = PREFIX + "payees:" + e.sender() + ":" + day;
-        String payers = PREFIX + "payers:" + e.receiver() + ":" + day;
+        String places = PREFIX + "places:" + e.sender() + ":";
+        String payees = PREFIX + "payees:" + e.sender() + ":";
+        String payers = PREFIX + "payers:" + e.receiver() + ":";
         String pair = PREFIX + "pair:" + e.sender() + ">" + e.receiver();
         String reverse = PREFIX + "pair:" + e.receiver() + ">" + e.sender();
         String flags = PREFIX + "flags:" + e.sender();
 
         RedisFuture<Long> lastHour = gratis.dispatch(Gratis.WCOUNT, new IntegerOutput<>(StringCodec.UTF8),
                 new CommandArgs<>(StringCodec.UTF8).addKey(hour).add(t - HOUR).add(t - 1));
-        RedisFuture<Long> placeCount = gratis.scard(places);
-        RedisFuture<Boolean> placeHere = gratis.sismember(places, e.place());
-        RedisFuture<Long> payeeCount = gratis.scard(payees);
-        RedisFuture<Long> payerCount = gratis.scard(payers);
+        RedisFuture<java.util.Set<String>> placeSet = gratis.sunion(lastDay(places, hourOf));
+        RedisFuture<java.util.Set<String>> payeeSet = gratis.sunion(lastDay(payees, hourOf));
+        RedisFuture<java.util.Set<String>> payerSet = gratis.sunion(lastDay(payers, hourOf));
         RedisFuture<String> reverseCount = gratis.get(reverse);
         RedisFuture<String> flagCount = gratis.get(flags);
+        java.util.Set<String> placesSeen = await(placeSet);
         Seen seen = new Seen(
                 (int) (long) await(lastHour),
-                (int) (await(placeCount) - (await(placeHere) ? 1 : 0)),
-                (int) (long) await(payeeCount),
-                (int) (long) await(payerCount),
+                placesSeen.size() - (placesSeen.contains(e.place()) ? 1 : 0),
+                await(payeeSet).size(),
+                await(payerSet).size(),
                 number(await(reverseCount)),
                 number(await(flagCount)));
 
+        String placesNow = places + hourOf, payeesNow = payees + hourOf, payersNow = payers + hourOf;
         RedisFuture<Long> counted = gratis.dispatch(Gratis.WINCR, new IntegerOutput<>(StringCodec.UTF8),
                 new CommandArgs<>(StringCodec.UTF8).addKey(hour).add(t).add("RETAIN").add(KEEP));
         RedisFuture<?>[] writes = {
-                gratis.sadd(places, e.place()), gratis.pexpire(places, KEEP),
-                gratis.sadd(payees, e.receiver()), gratis.pexpire(payees, KEEP),
-                gratis.sadd(payers, e.sender()), gratis.pexpire(payers, KEEP),
+                gratis.sadd(placesNow, e.place()), gratis.pexpire(placesNow, SET_KEEP),
+                gratis.sadd(payeesNow, e.receiver()), gratis.pexpire(payeesNow, SET_KEEP),
+                gratis.sadd(payersNow, e.sender()), gratis.pexpire(payersNow, SET_KEEP),
                 gratis.incr(pair),
                 e.flagged() ? gratis.incr(flags) : null,
         };
@@ -98,6 +101,13 @@ public final class GratisRiskCounters implements RiskCounters, DisposableBean {
         }
         for (RedisFuture<?> w : writes) if (w != null) await(w);
         return seen;
+    }
+
+    /** The hourly sets from 24 hours before this payment's hour up to it. */
+    private static String[] lastDay(String prefix, long hourOf) {
+        String[] keys = new String[25];
+        for (int i = 0; i <= 24; i++) keys[i] = prefix + (hourOf - 24 + i);
+        return keys;
     }
 
     private static int number(String value) {
