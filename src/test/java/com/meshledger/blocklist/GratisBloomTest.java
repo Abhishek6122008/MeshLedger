@@ -12,6 +12,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -55,5 +56,19 @@ class GratisBloomTest {
         assertThrows(IllegalArgumentException.class, () -> GratisBloom.fromBytes(new byte[10]));
         byte[] cut = java.util.Arrays.copyOf(f.toBytes(), f.toBytes().length - 8);
         assertThrows(IllegalArgumentException.class, () -> GratisBloom.fromBytes(cut));
+    }
+
+    // Rebuilt every few minutes, the blocklist keeps one filter in Gratis, not one per build.
+    @Test
+    void rebuildingKeepsOnlyTheNewestFilter() {
+        GratisBlocklistBuilder builder = new GratisBlocklistBuilder(GratisContainers.url(GRATIS));
+        RedisClient client = RedisClient.create(GratisContainers.url(GRATIS));
+        try (StatefulRedisConnection<String, String> c = client.connect()) {
+            for (int i = 0; i < 3; i++) builder.build("v" + i, List.of("eve@demo", "mallory@demo"), 0.01, 1000);
+            assertEquals(List.of("blocklist:v2"), c.sync().keys("blocklist:*"));
+        } finally {
+            builder.destroy();
+            client.shutdown();
+        }
     }
 }
