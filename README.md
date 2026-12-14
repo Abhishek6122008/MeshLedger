@@ -1,12 +1,66 @@
 # MeshLedger — UPI Without Internet
 
-A Spring Boot backend that demonstrates **offline UPI payments routed through a Bluetooth-style mesh network**. You're in a basement with zero connectivity. You send your friend ₹500. Your phone encrypts the payment, broadcasts it to nearby phones, and the packet hops device-to-device until *some* phone walks outside, gets 4G, and silently uploads it to this backend. The backend decrypts, deduplicates, and settles.
+Offline UPI payments that travel phone to phone through a Bluetooth-style mesh until some phone gets signal and uploads them. This repo is the **server**, plus a simulator of the phones and the mesh. You're in a basement with no connectivity, you pay a friend ₹500, and the payment hops between strangers' phones until one walks outside: the server decrypts it, settles it **exactly once** however many copies arrive, and keeps the books balanced.
 
-This repo is the **server side** of that system, plus a software simulator of the mesh so you can demo the whole flow on a single laptop without any real Bluetooth hardware.
+**v2** adds what offline payments need to be trusted with money: an allowance each phone reserves before going offline (a *hold*, signed by the server), spend tags that let phones spot a double-spend between them, three server replicas on one Postgres ledger with exactly-once settlement on Redis or [Gratis](https://github.com/Abhishek6122008/Gratis), and a risk layer: models, a case queue, an AI investigator's tools, and a blocklist phones carry offline.
 
-> **v2 in progress.** Days 15–20 of the [roadmap](docs/07-roadmap.md) are built: a swappable claim store, three replicas on one Postgres ledger with double-entry books, a reconnect-storm benchmark, signed allowances (holds and device keys) and spend tags. Most of this README still walks through v1; it is rewritten on Day 29. The API reference below is current.
+## The result
 
-> **Where this came from.** MeshLedger started life as my earlier project, RupeeRelay. The `v1-baseline` tag is that code rebuilt here step by step, renamed but with the same behaviour. Everything after it is v2.
+![Double-spend losses by defence](docs/img/headline.svg)
+
+In a simulated week (5,000 people, 100 basements, a world the models never trained on), with nothing but the protocol, receivers lose **₹290k to ₹325k** to double-spends: a sender spends the same allowance in two basements that never meet. The **blocklist cuts that by 85 to 86%** and declines **no honest payment**. The receiver model looks perfect only while each double-spend is one big payment; split into honest-sized pieces, it saves nothing. So v2 is a **measured reduction in risk, not "double-spending solved"**: what is left is each double-spender's first day, before a sync carries their name to the phones. [The full write-up](docs/10-headline.md).
+
+![Blocklist false positives against size](docs/img/blocklist.svg)
+
+The blocklist is a Bloom filter that Gratis builds and phones download when they sync: 24 KB for 10,000 blocked accounts, wrongly flagging **0.02%** of honest senders, who are asked to wait for a check rather than refused.
+
+Other measured numbers, each with its command in the [roadmap](docs/07-roadmap.md):
+- **Exactly once across 3 replicas:** 500 payments × 3 copies through nginx to three servers: 500 ledger rows, books balanced, on Redis and on Gratis.
+- **Claim store latency** (reconnect storm, median of 5): in memory p50 9.2 ms; Redis 13.5 ms; Gratis 13.0 ms.
+- **Server risk model:** PR-AUC 0.9996 against 0.977 for the rules and 0.90 for the phone's model, about 1.8 µs per payment in process; the live check adds about 0.8 ms per payment.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Offline["Offline: phones in a basement"]
+        S["Sender phone<br/>hold + device key"] -- "encrypted payment<br/>+ spend tag" --> M["Strangers' phones<br/>(gossip)"]
+        R["Receiver phone<br/>OfflinePolicy + blocklist"] -. "sees tags" .- M
+    end
+    M --> B["Bridge phone<br/>gets signal"]
+    B -- "HTTPS POST /api/bridge/ingest" --> LB["nginx"]
+    LB --> A1["App replica 1"] & A2["App replica 2"] & A3["App replica 3"]
+    subgraph Server
+        A1 & A2 & A3 --> PG[("Postgres<br/>ledger + journal<br/>holds, cases")]
+        A1 & A2 & A3 --> G[("Gratis / Redis<br/>claims, risk counters,<br/>blocklist filter")]
+        A1 & A2 & A3 --> RK["Risk check<br/>server model → case queue"]
+        RK --> PG
+        INV["AI investigator<br/>(MCP, read-only)"] --> PG
+    end
+    S -- "sync: hold, signed snapshot,<br/>blocklist" --> A1
+```
+
+What one payment goes through on the server: decode and fingerprint the ciphertext; **claim** the fingerprint in the shared store (a duplicate gets the first copy's answer); decrypt; check its value date; **settle** in one database transaction with both accounts locked in order, from the device's hold, writing a double-entry journal; record the answer on the claim; then **score** it and open a case if it looks bad. Details: [high-level](docs/02-hld.md) and [low-level](docs/03-lld.md) design, and [money safety](docs/04-money-safety.md).
+
+## Reproduce it
+
+```sh
+./mvnw -B verify                      # 175+ tests; the Redis, Postgres and Gratis ones need Docker (Gratis is built from source)
+java -jar target/meshledger-*.jar     # one server, in-memory database, on :8080; the dashboard is at /
+
+# Three replicas behind nginx, on Postgres, claims in Redis (or Gratis: see docker-compose.yml)
+deploy/make-server-key.sh
+docker compose --profile replicas up -d --build
+
+# The evaluations, and the charts above
+run() { java -cp target/meshledger-*.jar -Dloader.main="$1" org.springframework.boot.loader.launch.PropertiesLauncher "${@:2}"; }
+run com.meshledger.sim.EvaluateServerCli                                   # server model vs rules vs phone model
+run com.meshledger.sim.HeadlineCli --out=bench/results/headline            # the headline
+run com.meshledger.blocklist.EvaluateBlocklistCli --out=bench/results/blocklist
+python3 ml/charts.py bench/results docs/img
+```
+
+The simulator is seeded, so the same commands give the same numbers.
 
 ## Docs
 
@@ -17,16 +71,18 @@ Plain-language docs live in [`docs/`](docs/README.md):
 - [the AI layer](docs/05-ai-layer.md);
 - [lessons from Apache Fineract](docs/06-fineract-lessons.md);
 - the day-by-day [roadmap](docs/07-roadmap.md);
-- a [glossary](docs/08-glossary.md).
+- a [glossary](docs/08-glossary.md);
+- the approach for the [idempotent Kafka consumer](docs/09-idempotent-consumer.md);
+- the [headline result](docs/10-headline.md) and the [Week 4 review](docs/11-week4-review.md).
 
 ---
 
 ## Table of Contents
 
-1. [What this demo proves](#what-this-demo-proves)
+1. [The v1 demo: what it proves](#the-v1-demo-what-it-proves)
 2. [How to run it](#how-to-run-it)
 3. [The demo flow (step by step)](#the-demo-flow-step-by-step)
-4. [Architecture](#architecture)
+4. [Inside /api/bridge/ingest](#inside-apibridgeingest)
 5. [The three hard problems and how they're solved](#the-three-hard-problems-and-how-theyre-solved)
 6. [File-by-file walkthrough](#file-by-file-walkthrough)
 7. [API reference](#api-reference)
@@ -36,9 +92,9 @@ Plain-language docs live in [`docs/`](docs/README.md):
 
 ---
 
-## What this demo proves
+## The v1 demo: what it proves
 
-The system shows three things working end to end:
+The rest of this README walks through the original single-server demo, which still runs as it did. The system shows three things working end to end:
 
 1. **A payment can travel from sender to backend through untrusted intermediaries** without any of them being able to read or tamper with it. (Hybrid RSA + AES-GCM encryption.)
 2. **Even if the same payment reaches the backend simultaneously through multiple bridge nodes, it settles exactly once.** (Idempotency via atomic compare-and-set on the ciphertext hash.)
@@ -171,7 +227,9 @@ This test creates one packet, fires 3 threads at `BridgeIngestionService.ingest(
 
 ---
 
-## Architecture
+## Inside /api/bridge/ingest
+
+The v1 picture of one packet's path; v2 adds the hold, the journal and the risk check (see [Architecture](#architecture) above).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -419,6 +477,12 @@ The main ones:
 - **`ClaimAnswersTest`** — a later copy gets the first copy's answer, and a crash releases the claim so the next copy settles.
 - **`FreshnessTest`** — winds the injected `Clock` to show the 24 h window.
 - **`InMemoryIdempotencyStoreTest`** / **`RedisIdempotencyStoreTest`** — the same store contract on both stores.
+- **`BooksTest`** / **`PostgresBooksTest`** — a storm of concurrent payments on the same accounts; the double-entry books still balance, on H2 and on Postgres.
+- **`OfflinePaymentTest`**, **`SyncTest`**, **`OfflinePolicyTest`** — holds, signed snapshots, spend tags and the phone's offline rules, blocklist included.
+- **`RiskCaseTest`**, **`RiskFailureTest`**, **`GratisRiskCountersTest`** — the live risk check opens cases, never changes a payment's answer, and counts the same on Gratis as in memory.
+- **`McpControllerTest`**, **`CitationCheckTest`** — the investigator's tools are read-only, and a report can cite only transactions a tool showed it.
+- **`GratisBloomTest`** — the Java Bloom filter and Gratis's give identical bytes.
+- **`HeadlineTest`** — the headline's conclusions, held as tests.
 
 ---
 
@@ -428,17 +492,16 @@ This is a teaching demo. To make it production-grade you'd swap these things:
 
 | What's in the demo | What it would be in production |
 |---|---|
-| H2 in-memory DB | PostgreSQL / MySQL with replicas |
-| `ConcurrentHashMap` for idempotency | Redis with `SET NX EX` |
-| RSA keypair regenerated on every startup | Private key in HSM (AWS KMS, HashiCorp Vault). Public key cached on devices. |
-| Server-side `DemoService.createPacket()` | Same code running on Android, in a Kotlin port |
-| Software-simulated mesh (`MeshSimulatorService`) | Real BLE GATT or Wi-Fi Direct between phones |
+| H2 in memory by default (Postgres with the `postgres` profile, as the replicas use) | Postgres with replicas and backups |
+| Claims and risk counters in memory by default (Redis or Gratis when configured) | A replicated Redis or Gratis |
+| The server's RSA key from a file shared by the replicas (`deploy/make-server-key.sh`) | Private key in an HSM (AWS KMS, HashiCorp Vault); public key cached on devices |
+| Phones simulated on the server (`DemoService`, `MeshSimulatorService`, `VirtualDevice`) | The same code on Android, over real BLE GATT or Wi-Fi Direct |
 | One settlement service that owns the ledger | Integration with NPCI / a real bank core |
-| No auth on `/api/bridge/ingest` | Mutual TLS or signed bridge-node certificates |
-| In-memory accounts seeded on startup | Real KYC'd users, real VPAs, real PIN verification against the bank |
+| No authentication on any endpoint, `/mcp` and `/api/bridge/ingest` included | Mutual TLS or signed bridge certificates; operator login for cases |
+| Demo accounts seeded by Liquibase | Real KYC'd users, real VPAs, real PIN verification against the bank |
 | H2 console exposed | Disabled |
-| No rate limiting | Per-bridge-node rate limit, per-sender velocity check |
-| Logs to console | Structured logs to a SIEM, alerts on `INVALID` spikes |
+| Fraud models trained on a simulator | Trained on real, labelled cases, and watched for drift |
+| Risk cases can only be opened | An analyst workflow to close them, with an audit trail |
 
 The cryptography and idempotency code is essentially production-shaped. The infrastructure around it is what changes.
 
@@ -448,12 +511,12 @@ The cryptography and idempotency code is essentially production-shaped. The infr
 
 I want this README to be useful to you when someone reviews the project, so let's be straight about what this design **does not** solve. These are not implementation bugs — they're inherent to "no internet, anywhere in the chain":
 
-1. **The receiver has no way to verify the sender has the funds.** When sender hands receiver a phone showing "₹500 sent," it's an IOU, not a settled payment. If the sender's account is empty when the packet finally reaches the backend, the settlement will be `REJECTED` and the receiver is out ₹500 with no recourse. *This is why real offline UPI (UPI Lite) uses a pre-funded hardware-backed wallet* — to give cryptographic proof of available funds offline.
-2. **A malicious sender can double-spend offline.** With ₹500 in their account, they could send a packet to Bob in basement A, walk to basement B, and send another ₹500 to Carol. Whichever packet hits the backend first wins; the other gets `REJECTED`. Same root cause as #1.
+1. **Offline, a receiver can only trust the allowance.** v2's hold reserves money before a phone goes offline and the server signs it, so a payment within the allowance always settles. Past it, the payment is refused and the receiver is out of pocket: who should carry that loss is an [open question](docs/07-roadmap.md#open-questions). *This is why real offline UPI (UPI Lite) uses a pre-funded, hardware-backed wallet.*
+2. **A sender can still double-spend offline**, by spending one allowance in two places whose phones never meet. v2 makes it visible where they do meet (spend tags) and costly where they don't (the blocklist): in simulation it cuts the losses by 85 to 86%, not to zero. Each double-spender's first day gets through. See [the headline](docs/10-headline.md).
 3. **Bluetooth in real life is hard.** Background BLE on Android is heavily throttled since Android 8. iOS peripheral mode is locked down. Two strangers' phones reliably forming a GATT connection while the apps aren't actively open is genuinely difficult and a lot of energy. This demo skips that problem entirely by simulating the mesh.
 4. **Privacy / liability.** A stranger carries your encrypted transaction packet on their phone. They can't read it, but its existence is metadata. In a real deployment you'd want to think about regulatory disclosures and what happens if a device is seized.
 
-For a college / portfolio project: name the concept honestly as **"mesh-routed deferred settlement"** rather than "real-time offline UPI," and you'll have a much stronger pitch. The cryptography and idempotency work here is real engineering and worth showing off.
+Name the concept honestly as **"mesh-routed deferred settlement with measured risk reduction"** rather than "real-time offline UPI", and never as "double-spending solved". The cryptography, exactly-once settlement and the measured risk layer are the real engineering here.
 
 ---
 

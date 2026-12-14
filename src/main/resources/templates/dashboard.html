@@ -147,6 +147,22 @@
         </table>
     </div>
 
+    <div class="grid grid-2" style="margin-top: 16px">
+        <div class="card">
+            <h2>🛡 Risk check</h2>
+            <p class="small" id="riskStats">…</p>
+            <p class="small" id="blocklistInfo">…</p>
+            <p class="small" id="booksInfo">…</p>
+        </div>
+        <div class="card">
+            <h2>🗂 Latest risk cases</h2>
+            <table id="cases-table">
+                <thead><tr><th>Case</th><th>Tx</th><th>From</th><th>To</th><th>Score</th><th>Why</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
     <div class="card" style="margin-top: 16px">
         <h2>🪵 Activity Log</h2>
         <div id="log"></div>
@@ -196,6 +212,38 @@ async function refresh() {
     `).join('');
 }
 
+// Server text goes in as text, never as markup.
+function esc(v) {
+    return String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+
+// v2: the risk check's numbers, the blocklist phones get on sync, the books, and the newest cases.
+async function refreshRisk() {
+    const s = await fetch('/api/risk/stats').then(r => r.json());
+    document.getElementById('riskStats').textContent =
+        `${s.observed} payment(s) checked, ${s.scored} scored, ${s.cases} case(s) opened; ` +
+        `${s.averageMicros.toFixed(0)} µs per payment on average.`;
+    const b = await fetch('/api/blocklist').then(r => r.json());
+    document.getElementById('blocklistInfo').textContent =
+        `Blocklist ${b.version}: ${b.entries} sender(s), ${b.bytes} bytes, ${(b.errorRate * 100).toFixed(0)}% target error.`;
+    const books = await fetch('/api/books');
+    document.getElementById('booksInfo').textContent =
+        books.ok ? 'Books balance ✔' : 'Books do NOT balance: see /api/books';
+    // Pages are oldest first; walk to the end and show the last ten.
+    let after = 0, all = [];
+    for (let page = 0; page < 20; page++) {
+        const p = await fetch(`/api/risk/cases?after=${after}&limit=500`).then(r => r.json());
+        all = all.concat(p.cases);
+        if (p.next === null) break;
+        after = p.next;
+    }
+    document.querySelector('#cases-table tbody').innerHTML = all.slice(-10).reverse().map(c => `
+        <tr><td>${esc(c.id)}</td><td>${esc(c.transactionId)}</td><td>${esc(c.senderVpa)}</td>
+            <td>${esc(c.receiverVpa)}</td><td>${esc(c.score.toFixed(2))}</td>
+            <td class="small">${esc(c.reasons)}</td></tr>
+    `).join('') || '<tr><td colspan="6" class="small">No cases yet</td></tr>';
+}
+
 async function sendPacket() {
     const body = {
         senderVpa: document.getElementById('senderVpa').value,
@@ -237,7 +285,9 @@ async function resetMesh() {
 }
 
 refresh();
+refreshRisk();
 setInterval(refresh, 3000);
+setInterval(refreshRisk, 5000);
 </script>
 </body>
 </html>

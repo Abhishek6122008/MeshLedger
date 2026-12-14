@@ -9,7 +9,9 @@ import java.util.List;
  * filled to capacity, then probes it with 200,000 accounts that were never added.
  *
  *   java -cp meshledger.jar -Dloader.main=com.meshledger.blocklist.EvaluateBlocklistCli \
- *        org.springframework.boot.loader.launch.PropertiesLauncher
+ *        org.springframework.boot.loader.launch.PropertiesLauncher [--out=bench/results/blocklist]
+ *
+ * With --out it also writes false-positives.csv there, which ml/charts.py draws.
  */
 public final class EvaluateBlocklistCli {
 
@@ -36,11 +38,21 @@ public final class EvaluateBlocklistCli {
         return rows;
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws java.io.IOException {
+        String out = null;
+        for (String a : args) if (a.startsWith("--out=")) out = a.substring(6);
+        List<String> csv = new ArrayList<>(List.of("blocked,target,capacity,bytes,hashes,false_positive_rate"));
         System.out.println("blocked  target  capacity    bytes  hashes  false positives (of 200,000 honest)");
         for (Row r : table()) {
             System.out.printf("%7d  %6.3f  %8d  %7d  %6d  %.4f%%%n", r.blocked(), r.target(), r.capacity(), r.bytes(),
                     r.hashes(), 100 * r.measured());
+            csv.add(r.blocked() + "," + r.target() + "," + r.capacity() + "," + r.bytes() + "," + r.hashes() + ","
+                    + r.measured());
+        }
+        if (out != null) {
+            java.nio.file.Path dir = java.nio.file.Path.of(out);
+            java.nio.file.Files.createDirectories(dir);
+            java.nio.file.Files.write(dir.resolve("false-positives.csv"), csv);
         }
     }
 }
