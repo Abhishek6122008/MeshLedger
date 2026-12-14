@@ -249,11 +249,10 @@ The Day 24 habit from Fineract: any job that walks the ledger uses keyset paging
 
 ## Ship
 
-- **Day 29.**
-  - READMEs with the charts at the top.
-  - An architecture diagram and reproduce-it steps.
-  - An updated dashboard.
-  - The "Honest limitations" section is kept, and v2 is framed as **measured risk reduction**, never "solved double-spending".
+- **Day 29 (Done).**
+  - The README opens with v2: the two charts (`docs/img`, drawn by `ml/charts.py` from the evaluations' CSVs), the headline in plain words, a Mermaid architecture diagram, and the commands that reproduce every number.
+  - The dashboard shows the risk check, the blocklist, the books and the newest cases.
+  - "Honest limitations" is kept and updated: v2 is framed as **measured risk reduction**, never "solved double-spending". The production table and the test list are brought up to v2.
 - **Day 30.**
   - Re-run every benchmark from a clean clone.
   - Two 90-second demo scripts.
