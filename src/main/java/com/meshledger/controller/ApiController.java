@@ -168,6 +168,7 @@ public class ApiController {
         BridgeIngestionService.IngestResult r = bridge.ingest(packet, bridgeNodeId, hopCount);
         // Both mean "keep the packet and send it again later".
         HttpStatus status = switch (r.outcome()) {
+            case ACCEPTED -> HttpStatus.ACCEPTED;
             case ERROR -> HttpStatus.SERVICE_UNAVAILABLE;
             case IN_PROGRESS -> HttpStatus.TOO_EARLY;
             default -> HttpStatus.OK;

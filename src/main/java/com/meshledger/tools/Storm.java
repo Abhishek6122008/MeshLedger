@@ -135,6 +135,14 @@ public final class Storm {
         pool.shutdown();
 
         Map<String, Long> after = ledger(http, json, base);
+        // Optional drain for an asynchronous consumer. Delivery latency ends at the HTTP response.
+        long wait = Long.parseLong(opt.getOrDefault("drain-seconds", "0"));
+        long deadline = System.nanoTime() + Duration.ofSeconds(wait).toNanos();
+        while (after.get("settled") + after.get("rejected") - before.get("settled") - before.get("rejected")
+                < payments && System.nanoTime() < deadline) {
+            Thread.sleep(200);
+            after = ledger(http, json, base);
+        }
         long settled = after.get("settled") - before.get("settled");
         long rejected = after.get("rejected") - before.get("rejected");
         HttpResponse<String> books = http.send(HttpRequest.newBuilder(URI.create(base + "/api/books")).build(),
