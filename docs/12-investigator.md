@@ -40,6 +40,21 @@ On 2026-12-16, the first five of 25 seed-2 cases gave five exact member
 sets, no retries and zero unseen transaction IDs in drafts. Ollama model
 `gemma4:e4b-it-qat`, digest
 `ee665637121887cf3befff38abbb1be4ee117c7db867d97a67e29049ecd7e15f`.
-The model ran on simulator data. The live session path was tested with
-mock responses and the server has its own MCP tests. A live end-to-end
-investigation on an uploaded ring remains unmeasured.
+
+## Live local check
+
+After clean verify, run `bench/devices.sh ring` on a free loopback port 8080.
+It starts a fresh H2 app, registers four devices and sends signed payments
+through the ingestion service. Keep it running. In another terminal, use
+
+```bash
+curl -fs localhost:8080/api/risk/cases
+python3 ml/investigate.py --case 1
+```
+
+Stop the demo with Ctrl+C. On 2026-12-16, eight small transfers preceded
+Alice's ₹98 payment. Its score was 0.7441 (sender velocity, amount ratio
+and cumulative ratio). The live model returned tx 9–12 connecting Alice,
+Bob, Carol and Dave back to Alice. The MCP session approved all four
+citations. This is one constructed example. The risk alert concerns one
+payment and the investigator reconstructs the cycle after all four arrive.
