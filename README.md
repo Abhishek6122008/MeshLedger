@@ -44,6 +44,10 @@ What one payment goes through on the server: decode and fingerprint the cipherte
 
 ## Reproduce it
 
+For the clean builds, storm tables and a 90-second recording, see
+[release measurements](docs/13-replay.md). The [local investigator](docs/12-investigator.md)
+also runs against a live four-device demo.
+
 ```sh
 ./mvnw -B verify                      # 175+ tests; the Redis, Postgres and Gratis ones need Docker (Gratis is built from source)
 java -jar target/meshledger-*.jar     # one server, in-memory database, on :8080; the dashboard is at /
