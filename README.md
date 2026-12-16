@@ -72,7 +72,7 @@ Plain-language docs live in [`docs/`](docs/README.md):
 - [lessons from Apache Fineract](docs/06-fineract-lessons.md);
 - the day-by-day [roadmap](docs/07-roadmap.md);
 - a [glossary](docs/08-glossary.md);
-- the approach for the [idempotent Kafka consumer](docs/09-idempotent-consumer.md);
+- the [idempotent Kafka consumer](docs/09-idempotent-consumer.md);
 - the [headline result](docs/10-headline.md) and the [Week 4 review](docs/11-week4-review.md).
 
 ---
@@ -162,7 +162,7 @@ docker compose up -d redis
 ./mvnw spring-boot:run -Dspring-boot.run.arguments=--upi.mesh.idempotency.store=redis
 ```
 
-`upi.mesh.redis.url` (default `redis://localhost:6379`) says where Redis is. `docker-compose.yml` also has Postgres (on host port 5433) and Kafka, for the shared ledger and the queue that come next.
+`upi.mesh.redis.url` (default `redis://localhost:6379`) says where Redis is. `docker-compose.yml` also has Postgres (on host port 5433) and Kafka, for the shared ledger and optional asynchronous settlement.
 
 ---
 

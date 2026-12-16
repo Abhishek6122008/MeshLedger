@@ -2,6 +2,8 @@ package com.meshledger.service;
 
 /** What happened to one delivered copy of a packet. */
 public enum Outcome {
+    /** Kafka acknowledged the delivery. Settlement is still pending. */
+    ACCEPTED,
     /** Money moved: the debit, the credit and a {@code SETTLED} row in the ledger. */
     SETTLED,
     /** A final no that the ledger records as a {@code REJECTED} row, such as a sender who can't cover the amount. */

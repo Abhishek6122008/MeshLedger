@@ -40,6 +40,8 @@ public class BridgeIngestionService {
     @Autowired private HybridCryptoService crypto;
     @Autowired private IdempotencyStore claims;
     @Autowired private SettlementService settlement;
+    @Autowired(required = false) private PaymentQueue queue;
+    @Autowired private com.meshledger.model.TransactionRepository ledger;
     @Autowired private Clock clock;
 
     @Autowired private ValueDates valueDates;
@@ -75,7 +77,7 @@ public class BridgeIngestionService {
             return IngestResult.error(null);
         }
         String shortHash = packetHash.substring(0, 12) + "...";
-        Duration ttl = Duration.ofSeconds(ttlSeconds);
+
 
         // ---- Idempotency gate ----
         // Claimed for the lease only: a packet is the only copy of its payment, so if this server dies before
@@ -103,18 +105,23 @@ public class BridgeIngestionService {
             release(packetHash);
             return IngestResult.error(packetHash);
         }
+        if (result.outcome() != Outcome.ACCEPTED) remember(packetHash, result);
+        return result;
+    }
+
+    private void remember(String packetHash, IngestResult result) {
+        String shortHash = packetHash.substring(0, 12) + "...";
         try {
-            claims.complete(packetHash, result.outcome(), result.reason(), result.transactionId(), ttl);
+            claims.complete(packetHash, result.outcome(), result.reason(), result.transactionId(), Duration.ofSeconds(ttlSeconds));
         } catch (RuntimeException e) {
             // The answer stands; only the record of it is missing, so later copies see IN_PROGRESS until the claim
             // expires. The ledger's unique keys still stop them moving money.
             log.error("Couldn't record the answer for packet {}: {}", shortHash, e.getMessage(), e);
         }
-        return result;
     }
 
-    // Steps 3 to 5. Every return is a final answer; an exception is a crash.
-    private IngestResult process(byte[] sealed, String packetHash, String bridgeNodeId, int hopCount) {
+    // Only the profile with a queue can return ACCEPTED.
+    private IngestResult process(byte[] sealed, String packetHash, String bridgeNodeId, int hopCount) throws Exception {
         String shortHash = packetHash.substring(0, 12) + "...";
 
         // ---- Decrypt ----
@@ -133,19 +140,53 @@ public class BridgeIngestionService {
             return IngestResult.invalid(packetHash, dated);
         }
 
-        // ---- Settle ----
+        if (queue != null) {
+            if (instruction.getSenderVpa() == null) return IngestResult.invalid(packetHash, Reason.UNKNOWN_ACCOUNT);
+            queue.publish(instruction.getSenderVpa(), new PaymentQueue.Delivery(
+                    java.util.Base64.getEncoder().encodeToString(sealed), bridgeNodeId, hopCount));
+            return new IngestResult(Outcome.ACCEPTED, packetHash, null, null, null);
+        }
+        return settle(instruction, packetHash, bridgeNodeId, hopCount);
+    }
+
+    void consume(String sender, PaymentQueue.Delivery delivery) throws Exception {
+        byte[] sealed = crypto.decodeCanonical(delivery.ciphertext());
+        String hash = crypto.fingerprint(sealed);
+        PaymentInstruction instruction = crypto.decrypt(sealed);
+        if (sender == null || !sender.equals(instruction.getSenderVpa())) {
+            throw new IllegalArgumentException("Wrong partition key");
+        }
+        // Ingress checked freshness before publishing. A queue delay must not invalidate accepted work.
+        IngestResult result = settle(instruction, hash, delivery.bridge(), delivery.hops());
+        if (result.outcome() == Outcome.DUPLICATE) {
+            // A crash after DB commit can leave the claim unanswered. Restore the exact original receipt.
+            result = ledger.findByPacketHash(hash).map(tx -> receipt(hash, tx)).orElse(result);
+        }
+        remember(hash, result);
+    }
+
+    private IngestResult settle(PaymentInstruction instruction, String packetHash, String bridgeNodeId, int hopCount) {
+        String shortHash = packetHash.substring(0, 12) + "...";
         Transaction tx;
         try {
             tx = settleWithRetry(instruction, packetHash, bridgeNodeId, hopCount);
         } catch (InvalidPaymentException e) {
             log.warn("Packet {} refused: {}", shortHash, e.getMessage());
             return IngestResult.invalid(packetHash, e.reason());
-        } catch (SettlementService.AlreadyBooked | DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException e) {
+            if (!ledger.existsByPacketHash(packetHash)
+                    && !ledger.existsBySenderVpaAndNonce(instruction.getSenderVpa(), instruction.getNonce())) throw e;
+            return new IngestResult(Outcome.DUPLICATE, packetHash, Reason.ALREADY_IN_LEDGER, null, null);
+        } catch (SettlementService.AlreadyBooked e) {
             // The ledger's unique keys are the last line: the same payment sealed again, or one racing it.
             log.info("Packet {} is already in the ledger", shortHash);
             return new IngestResult(Outcome.DUPLICATE, packetHash, Reason.ALREADY_IN_LEDGER, null, null);
         }
         assess(instruction, tx);
+        return receipt(packetHash, tx);
+    }
+
+    private IngestResult receipt(String packetHash, Transaction tx) {
         if (tx.getStatus() == Transaction.Status.REJECTED) {
             return IngestResult.rejected(packetHash,
                     tx.getRejectReason() != null ? tx.getRejectReason() : Reason.INSUFFICIENT_FUNDS, tx);

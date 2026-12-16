@@ -1,48 +1,66 @@
-# 9. The idempotent consumer: the approach (Day 17, yours to write)
+# Settlement through Kafka
 
-> **In one minute**
-> - Day 17 puts Kafka between "received" and "settled". The roadmap marks the consumer **[ME]**: you write it. This page is the approach; nothing here is code yet.
-> - Kafka delivers **at least once**. So the consumer will see some messages twice, and must move money once anyway.
-> - The pieces it needs are already in `main`: the claim (with its lease and recorded answer), the ledger's unique keys, ordered account locks, and the settle retry.
+The default HTTP path settles synchronously. Activate `kafka` to put a queue
+between receipt and settlement. With a broker on localhost:9092, a single app
+can use `--spring.profiles.active=kafka --upi.mesh.server-key-file=deploy/server-key.pem`.
+Use Postgres, a shared claim store and the same persistent RSA key across restarts
+and replicas. H2 and in-memory claims are for one-process experiments.
 
-## What changes
+## Follow a payment
 
-Today `/api/bridge/ingest` claims, decrypts, checks freshness and settles, all in the request. With the `kafka` profile:
+1. Ingress claims the canonical ciphertext hash, opens the packet and checks its
+   value date. It publishes the sealed packet, bridge and hop count to
+   `meshledger.payments`, keyed by sender VPA. The key is visible to Kafka.
+   Keeping ciphertext costs a second decryption but avoids putting amounts
+   and the full instruction in the topic. Keep old keys available until queues
+   and dead letters are drained. There is no automatic key rotation.
+2. HTTP 202 ACCEPTED means the broker acknowledged the write. No transaction ID
+   exists in this reply. If the send fails the bridge gets 503 and can retry.
+   A timeout can be ambiguous, so both copies might reach Kafka.
+3. One consumer in the settlement group owns each partition. Payments from the
+   same sender are processed in broker order. The consumer verifies the sender
+   key against the decrypted instruction. Freshness was checked at ingress, so
+   queue lag does not turn a valid packet stale. Only trusted ingress should
+   be allowed to publish. The single-node plaintext Compose broker is for demos.
+4. The consumer settles with the existing lock retry, then remembers the answer.
+   Record acknowledgment commits the offset after the listener returns.
+   An existing booking is success. Replay of the same ciphertext recovers its
+   original receipt from the ledger, even if a crash lost the claim. A different
+   ciphertext with the same sender and nonce gets ALREADY_IN_LEDGER.
+5. Until the consumer answers, copies see IN_PROGRESS. The lease can expire
+   and permit another publication. The database unique keys and ordered locks
+   protect balances. The claim store is an early filter. Risk observation is
+   best effort and can be missed by a crash just after database commit.
 
-1. **Ingest** still fingerprints and claims the packet, and decrypts it (a packet that doesn't open never reaches Kafka). It publishes the payment to a topic, **keyed by sender VPA**, and answers the bridge `ACCEPTED` (no transaction id yet: settlement is now later).
-2. **The consumer** reads the topic and settles each payment.
+Malformed records and failures escaping settlement go directly to the matching
+partition of `meshledger.payments.DLT`. Only the settlement layer retries lock
+collisions. A failed DLT send causes redelivery. Operators must investigate and
+replay dead letters after fixing the cause, preserving key and payload.
+This protects against duplicate postings, with no guarantee of eventual
+settlement during a persistent outage.
 
-Keying by sender puts all of one sender's payments in one partition, in order. Two payments from the same sender then can't race each other at all, which is the collision Day 16's locks and Day 17's retry deal with from the other side.
+## Reproduce
 
-## Why "idempotent" is the whole job
+With Java 17, Docker, Compose and a locally built Gratis image, run
 
-The consumer commits its Kafka offset *after* it settles. If it dies between the two, Kafka hands it the same message again. If it commits *before* settling and then dies, the payment is lost. So: settle, then commit, and make settling the same message twice harmless.
+```bash
+./mvnw -B clean verify -Dgratis.image=gratis:354961d
+deploy/make-server-key.sh
+APP_PROFILES=postgres,kafka GRATIS_IMAGE=gratis:354961d bench/replicas.sh gratis
+```
 
-What makes the second time harmless is already in the schema:
+`KafkaSettlementTest` starts a real broker, puts malformed JSON ahead of 100
+payments from one sender, checks their ledger order and the dead-letter offset,
+stops the listener, clears the claims and rewinds the group. That reconstructs
+the state after a database commit with no offset commit. After restart the test
+checks offset progress, the original receipt, the row count and balanced books.
+The storm measures HTTP delivery through nginx. Its separate 90-second drain
+allows settlement to catch up before checking ledger growth and the books.
+Use a fresh database with no unrelated writers for that count.
 
-| Guard | What it catches |
-|---|---|
-| `transactions.packet_hash` unique | The same packet settled twice |
-| `uk_sender_nonce` (sender, nonce) unique | The same payment sealed twice |
-| `SettlementService.AlreadyBooked` | Checked before any money moves |
-
-So the consumer's rule is: **a message whose payment is already booked is a success, not an error.** Commit its offset and move on.
-
-## Things to decide, and traps
-
-- **What goes in the message.** The decrypted `PaymentInstruction` plus `packetHash`, `bridgeNodeId`, `hopCount`, not the ciphertext: the consumer shouldn't need the private key. Ask yourself whether that's OK (the topic then holds cleartext amounts).
-- **Who records the claim's answer.** Today ingest records it. With Kafka, only the consumer knows it. Until then a duplicate hears `IN_PROGRESS`, which is right.
-- **The lease.** A claim's lease is 30 s. If the consumer lags more than that, a second copy of the packet can re-claim and publish again. That's safe (the ledger's keys stop a second settlement) but it means duplicate messages are normal, not rare. Either renew the claim when publishing (`SET … XX PX`), or accept it and lean on the keys. Write down which.
-- **Poison messages.** A message that fails every time (say, a bug) blocks its whole partition, so every later payment from that sender. After N tries, move it to a dead-letter topic and commit.
-- **Retries inside the consumer.** `settleWithRetry` already retries collisions. Don't add a second retry loop around it.
-- **Transactions.** Settle in one DB transaction, then commit the offset. Kafka transactions (exactly-once between topics) don't help here, because the effect is in Postgres, not in Kafka.
-
-## The tests I'll run against it
-
-1. **Redelivery.** Publish one payment, let the consumer settle it, then deliver the same message again: one ledger row, books balance.
-2. **Crash between settle and commit.** Settle, kill the consumer before the offset commit, restart: the redelivered message is a no-op.
-3. **Same sender, many payments.** 100 payments from Alice in one partition: they settle in order, none as `INTERNAL_ERROR`.
-4. **Poison message.** One message that always throws: it lands in the dead-letter topic and Alice's next payment still settles.
-5. **The Day 16 storm through Kafka.** `Storm` against three replicas with the `kafka` profile: one ledger row per payment, `/api/books` 200.
-
-When you push the consumer, tell me and I'll write these against it.
+On 2026-12-16, with a verified JDK 17 jar and the command above, all five
+seeds gave 500 ACCEPTED replies from 1,500 deliveries through 200 bridges,
+500 new ledger rows after drain and balanced books. Rejections count as rows.
+HTTP throughput was 694 deliveries/s (251–934), p50 183.7 ms (129.8–315.3)
+and p99 488 ms (376–3,716), median and range of five with no warm-up.
+These are ingress measurements. They exclude the time to drain Kafka.

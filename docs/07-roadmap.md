@@ -98,20 +98,20 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   - Liquibase plus a registration test ([5](06-fineract-lessons.md#5-liquibase-and-a-check-that-every-migration-is-registered)).
 - **Changed from the plan.** Day 0 left "Flyway or validate" open. Now it's Liquibase with `ddl-auto=validate`.
 
-### Day 17 (In progress): Kafka, and no payment blocked forever
+### Day 17 (Implemented): Kafka, and no payment blocked forever
 
 - **Done.**
   - The claim's lease: an unanswered claim lapses after `upi.mesh.claim-lease-seconds` (30 s), and a payment that throws releases its claim at once. `LeaseTest` crashes after the claim and the next copy settles.
   - Retry on write collisions: up to 3 attempts, each its own transaction, then the claim is released. `RetryTest` (three cases fail without it). The natural `@Version` collision is gone since Day 16's ordered locks, so the test raises the same exceptions Spring does.
   - The consumer's approach, traps and acceptance tests: [09-idempotent-consumer.md](09-idempotent-consumer.md).
-- **Yours.** The Kafka idempotent consumer itself, and with it the `kafka` profile and the producer in ingest.
+  - The opt-in Kafka profile publishes sealed payments by sender. The listener verifies the key, settles, restores receipts on replay and sends poison records to a dead-letter topic.
 
 **The plan for the day, as written before it:**
 
 - **Goal.** Put a queue between "received" and "settled". A claim that crashes must not block its payment.
 - **Built.**
   - Kafka between `/api/bridge/ingest` and settlement, keyed by sender.
-  - An **idempotent consumer**. **[ME]: you write it.** I explain the approach, then review and test it.
+  - An **idempotent consumer**.
   - The claim gets a lease: an `IN_PROGRESS` claim expires.
   - The database's unique key stays the final guarantee, and the claim stays the early filter.
 - **Proven.**
@@ -224,7 +224,7 @@ Gratis v1 crashes on `SET … NX EX …` (seen on Day 0). So in Day 18's chart, 
   | 20 | Spend tags, per-phone tag book, rule-based offline policy | In one basement every phone flags the double-spender; across two that never meet, none can |
 
 - **Re-checked on `main` after #11** (your claim store on top of Days 16–20): 103 tests pass with none skipped, the Redis and Postgres container tests included; and the Day 16 storm through compose (3 replicas, claims in Gratis `daf8a6a`), 500 payments × 3 copies: 500 ledger rows, books balanced, 500 claims each `DONE <outcome> <reason> <id>` with its 24 h TTL.
-- **Known gaps carried forward.** The Kafka consumer (yours, Day 17); register/sync have no authentication beyond the device's signature on sync; journal lines don't store the value date separately; the demo sender doesn't tag its packets; most of the README is still v1's until Day 29.
+- **Known gaps carried forward.** Register/sync have no authentication beyond the device's signature on sync; journal lines don't store the value date separately; the demo sender doesn't tag its packets; most of the README is still v1's until Day 29.
 - **The tag.** `v2-protocol` goes on `main` once you approve, as the plan says.
 
 ---

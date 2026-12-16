@@ -24,6 +24,15 @@
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>kafka</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- Web layer (REST APIs + embedded Tomcat) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
