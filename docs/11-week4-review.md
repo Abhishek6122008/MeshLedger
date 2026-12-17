@@ -13,7 +13,7 @@ What was read again after Days 22 to 27, what was fixed, and what is left, so th
 
 | Where | Gap | Why it waits |
 |---|---|---|
-| Investigator (Day 25) | No model has run it yet: Ollama's hosts are blocked in this environment. | Needs the host allowed, an API key, or a run on a machine with a model. |
+| Investigator (Day 25) | The original review lacked a model run. | [Later evaluation](12-investigator.md) covers positive and broken cycles with local Gemma. Generalization to real payments remains untested. |
 | Investigator tools | Read-only transactions, not a database user without write rights. | Needs a Liquibase-managed role on Postgres and a second datasource; worth doing with the model run. |
 | `/mcp`, `/api/risk/*`, `/api/blocklist` | No authentication, like every other endpoint. | The v2 plan treats authentication as out of scope (see 04-money-safety.md). |
 | Risk cases | A case can only be `OPEN`: nothing closes one, so a sender stays on the blocklist for good. | Closing needs an analyst action and an audit trail: a Day 29+ decision. |
