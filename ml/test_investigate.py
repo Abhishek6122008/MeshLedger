@@ -40,3 +40,37 @@ class CycleTest(unittest.TestCase):
             investigate(case, "local", call)
         self.assertEqual("abc", post.call_args.args[2]["Mcp-Session-Id"])
         self.assertEqual("check_report", post.call_args.args[1]["params"]["name"])
+
+    @patch("investigate.post")
+    def test_control_preserves_alert_but_cannot_continue(self, post):
+        from controls import pair
+        case = {"center": 1, "expected": ["a", "b", "c"], "payments": [
+            {"transactionId": i, "sender": a, "receiver": b} for i, (a, b) in self.edges.items()]}
+        positive, negative = pair(case)
+        self.assertEqual(pair(case), (positive, negative))
+        self.assertEqual(positive["center"], negative["center"])
+        self.assertIn(negative["center"], [p["transactionId"] for p in negative["payments"]])
+        self.assertFalse(any(p["sender"] == "b" for p in negative["payments"]))
+        post.return_value = ({"response": '{"ids":[]}'}, {})
+        self.assertTrue(investigate(negative, "local")["insufficient"])
+        post.assert_not_called()
+        self.assertTrue(investigate(positive, "local")["abstained"])
+        post.assert_called_once()
+
+    def test_failed_draft_is_not_an_abstention(self):
+        from score_controls import score
+        cases = [dict(expected=["a"], payments=[dict(transactionId=1)]), dict(expected=[], payments=[])]
+        results = [dict(report="tx 1 (a to b)", errors=[], members=["a"]),
+                   dict(report=None, errors=["unseen ID"] * 2, members=[])]
+        self.assertEqual(dict(pairs=1, exact=1, abstained=0, unseen_drafts=2, rejected=1, false_reports=0),
+                         score(cases, results))
+        with self.assertRaises(ValueError):
+            score(cases, results[:1])
+        results[0]["report"] = "tx 2 (a to b)"
+        with self.assertRaises(ValueError):
+            score(cases, results)
+
+    def test_follow_all_branches_and_stop_at_sender(self):
+        from investigate import reachable
+        edges = {**self.edges, 5: ("d", "a"), 6: ("x", "b"), 7: ("a", "z"), 8: ("c", "b")}
+        self.assertEqual([1, 2, 4, 3, 8, 5], list(reachable(1, edges)))
