@@ -94,3 +94,42 @@ latency. Each row gives median (min–max) across five fresh JVMs in millisecond
 | Off | 5.081 (4.592–5.184) | 9.083 (7.616–10.641) | — |
 | In memory | 6.211 (6.050–6.266) | 10.837 (9.298–11.462) | 1.169 (1.138–1.176) |
 | Gratis | 7.040 (6.895–7.230) | 11.672 (10.851–12.158) | 1.954 (1.905–1.994) |
+
+## December 18 cross-project check
+
+MeshLedger 7a8d7da with the benchmark checks in this change and Gratis
+931ee98, built from fresh worktrees on the same i5-10300H. In Gratis run
+`bench/build-image.sh 931ee98`. Then in MeshLedger with JDK 17 on PATH
+and JAVA_HOME set, run the following commands in order.
+
+```bash
+export GRATIS_IMAGE=gratis:931ee98
+OUT=bench/results/eval bench/evaluate.sh -Dgratis.image="$GRATIS_IMAGE"
+deploy/make-server-key.sh
+APP_PROFILES=postgres bench/replicas.sh gratis
+APP_PROFILES=postgres,kafka bench/replicas.sh gratis
+```
+
+All 176 Java tests passed. Five repeats produced identical evaluation CSVs
+and reproduced the four loss rows above. In-process scoring including
+feature collection took 2.25 µs per payment (2.12–2.59, median and range
+of the five best warmed times).
+
+Three replicas, 200 bridges, 500 payments with three copies each, seeds
+1–5, no warm-up. Each profile starts with a new database. Both include
+the slower first storm. The table gives medians and ranges across storms.
+
+| Profile | HTTP deliveries/s | HTTP p50 ms | HTTP p99 ms |
+|---|---:|---:|---:|
+| Postgres | 391 (189–468) | 12.3 (11.5–13.2) | 1,876 (1,743–5,145) |
+| Postgres with Kafka | 892 (210–1,006) | 158.0 (135.2–326.1) | 425 (392–4,174) |
+
+Kafka acknowledges before settlement. The timer excludes the subsequent
+wait for ledger results. All ten storms added 500 outcomes each (settled
+plus rejected) and left the books balanced. The aggregate count alone
+cannot detect a missing payment offset by a duplicate.
+
+The report exits unsuccessfully for missing samples, repeated seed numbers
+in numbered logs, failed storms, count mismatches or unbalanced books.
+For custom run counts set RUNS for both the benchmark and the report.
+Historical replica files without seed numbers can only be checked by count.

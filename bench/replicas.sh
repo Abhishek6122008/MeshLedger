@@ -52,9 +52,9 @@ PY
     java -cp target/meshledger-*.jar -Dloader.main=com.meshledger.tools.Storm \
       org.springframework.boot.loader.launch.PropertiesLauncher --url="http://$address" --seed="$i" --drain-seconds=90 \
       | tee "$work/$host-$i.txt"
-    grep '^RESULT ' "$work/$host-$i.txt" | cut -c8- >>"$work/$host.jsonl"
+    grep '^RESULT ' "$work/$host-$i.txt" | sed "s/^RESULT {/{\"run\":$i,/" >>"$work/$host.jsonl"
   done
   compose down -v
   trap - EXIT
 done
-python3 bench/report.py "$work"
+RUNS=${RUNS:-5} python3 bench/report.py "$work"
