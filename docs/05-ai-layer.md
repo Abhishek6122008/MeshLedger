@@ -97,7 +97,7 @@ After a payment settles, the server can see far more than a phone.
 
 **Output:** a score per payment. Above the threshold, a case opens in the **case queue**.
 
-**What Day 24 built (part 1 of 2).** `ServerFeatures` computes the features above that the simulator can produce: sender velocity (keyed by when the payment was signed), how many basements the sender paid from today, fan-out, fan-in, the reverse pair, repeat overspends, and a conflicting tag from *any* basement. The bridge features wait for a simulator with bridges. The model is a logistic regression again, trained by `ml/train_logistic.py` and run by `LogisticModel` from `models/server-v1.json`, not LightGBM through ONNX Runtime: on this simulator it already scores PR-AUC 0.9996, so a tree model has nothing left to win, and ONNX Runtime would add a native library to the payment path. If real data leaves a gap, LightGBM is the next step. `EvaluateServerCli` has the numbers; the roadmap's Day 24 row has them too.
+**What Day 24 built (part 1 of 2).** `ServerFeatures` computes the features above that the simulator can produce: sender velocity (keyed by when the payment was signed), how many basements the sender paid from today, fan-out, fan-in, the reverse pair, repeat overspends, and a conflicting tag from *any* basement. The simulator has no bridge labels. Live bridge warnings run separately from the trained score. The model is a logistic regression again, trained by `ml/train_logistic.py` and run by `LogisticModel` from `models/server-v1.json`, not LightGBM through ONNX Runtime: on this simulator it already scores PR-AUC 0.9996, so a tree model has nothing left to win, and ONNX Runtime would add a native library to the payment path. If real data leaves a gap, LightGBM is the next step. `EvaluateServerCli` has the numbers; the roadmap's Day 24 row has them too.
 
 **What Day 24 built (part 2): the live check.** `RiskService` runs after each payment is settled or refused, so it never changes the answer. It updates `RiskCounters` (counted by when payments were signed, so late offline arrivals land in the right hour), scores device-signed payments with the server model, and at `upi.mesh.risk.case-at` (0.5) writes a row to `risk_cases` with the score, the three features that pushed it up most, and the model's name. Two features differ from the simulator's: the place is the bridge that delivered the payment, because the server never learns the basement; and there are no spend tags on the server, so a double-spend shows as its second half going past the hold (`overAllowance`) rather than as `conflictAnywhere`. The counters live in one server's memory by default, where each replica sees only its own payments; with `upi.mesh.risk.counters=gratis` they live on Gratis and every replica shares them: `WCOUNT`/`WINCR` for the hour, a set per person per hour for places, payees and payers, counted over the 24 hours before with `SUNION` of 25 hourly sets (so within the hour of the window the model trained on), plain counters for the rest. Two pipelined round trips per payment, about 0.37 ms.
 
@@ -167,3 +167,23 @@ It is drawn for: no risk layer, rules only, and rules + models, across many thre
 - Never approves its own suggestion.
 - Never invents evidence: every cited ID is checked automatically.
 - Never gets described as having "solved double-spending". The claim is always a measured reduction, with the cost to honest users shown next to it.
+
+
+### Bridge warnings at ingestion
+
+With risk enabled, each replica logs a warning when five INVALID outcomes
+arrive from one bridge in a rolling minute. A separate warning counts packets
+that pass freshness checks but claim a signing time at least an hour before
+ingestion. This measures delay before Kafka publication so consumer backlog
+cannot look like bridge withholding. Consumer-side INVALID outcomes count
+when processed. Duplicate receipts do not count as new INVALID outcomes.
+Malformed packets without a usable fingerprint can count repeatedly.
+
+These are review thresholds chosen for the demo. A legitimate reconnect
+can produce a burst. Both bridge IDs and timestamps may be misleading,
+and the delay check precedes device signature verification. Neither signal
+changes the payment outcome or creates a model case. Warnings rearm when
+fewer than five prior observations remain. Each process keeps the latest five
+times per bridge and signal in 4,096 least-recently-used slots. Restart,
+eviction or traffic spread across replicas can hide a spike. Blank IDs and
+IDs longer than 128 characters are ignored.
