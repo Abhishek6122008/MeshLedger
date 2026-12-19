@@ -43,6 +43,7 @@ public class BridgeIngestionService {
     @Autowired(required = false) private PaymentQueue queue;
     @Autowired private com.meshledger.model.TransactionRepository ledger;
     @Autowired private Clock clock;
+    @Autowired private BridgeAlerts alerts;
 
     @Autowired private ValueDates valueDates;
     @Autowired private com.meshledger.risk.RiskService risk;
@@ -64,6 +65,18 @@ public class BridgeIngestionService {
     private long retryPauseMillis;
 
     public IngestResult ingest(MeshPacket packet, String bridgeNodeId, int hopCount) {
+        IngestResult result = receive(packet, bridgeNodeId, hopCount);
+        observeInvalid(bridgeNodeId, result);
+        return result;
+    }
+
+    private void observeInvalid(String bridge, IngestResult result) {
+        if (riskEnabled && result.outcome() == Outcome.INVALID) {
+            alerts.record(bridge, BridgeAlerts.Signal.INVALID, clock.millis());
+        }
+    }
+
+    private IngestResult receive(MeshPacket packet, String bridgeNodeId, int hopCount) {
         byte[] sealed;
         String packetHash;
         try {
@@ -140,6 +153,7 @@ public class BridgeIngestionService {
             return IngestResult.invalid(packetHash, dated);
         }
 
+        if (riskEnabled) alerts.arrival(bridgeNodeId, clock.millis(), instruction.getSignedAt());
         if (queue != null) {
             if (instruction.getSenderVpa() == null) return IngestResult.invalid(packetHash, Reason.UNKNOWN_ACCOUNT);
             queue.publish(instruction.getSenderVpa(), new PaymentQueue.Delivery(
@@ -162,6 +176,7 @@ public class BridgeIngestionService {
             // A crash after DB commit can leave the claim unanswered. Restore the exact original receipt.
             result = ledger.findByPacketHash(hash).map(tx -> receipt(hash, tx)).orElse(result);
         }
+        observeInvalid(delivery.bridge(), result);
         remember(hash, result);
     }
 

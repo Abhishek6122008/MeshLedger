@@ -133,3 +133,42 @@ The report exits unsuccessfully for missing samples, repeated seed numbers
 in numbered logs, failed storms, count mismatches or unbalanced books.
 For custom run counts set RUNS for both the benchmark and the report.
 Historical replica files without seed numbers can only be checked by count.
+
+## 19 December 2026 · bridge warnings enabled
+
+Repeat the commands at the top with MeshLedger d753c25 and Gratis 14569df
+in both the build command and image tag. Use a fresh directory for each
+run. All 180 Java tests passed. Five repeats produced identical CSV files
+and reproduced all four headline loss rows. The server CLI's best warmed
+time per payment had a median of 3.59 µs (3.46–3.86). The CLI uses
+simulated features and does not exercise the new ingestion warnings.
+
+Each row covers five storms, with 200 bridges delivering 500 payments
+three times each. The single server had three warm-ups. Replicas started
+cold. Cells show the median and range. Kafka measures acknowledgment
+before settlement. Each measured storm ended with 500 ledger outcomes
+and balanced books after draining. Counts alone cannot prove uniqueness.
+
+| Postgres deployment | Claims | HTTP deliveries/s | HTTP p99 ms |
+|---|---|---:|---:|
+| Single | Memory | 597 (549–629) | 1,052 (940–1,462) |
+| Single | Redis | 498 (458–548) | 1,380 (1,229–1,857) |
+| Single | Gratis | 499 (447–540) | 1,300 (1,207–1,800) |
+| Three replicas | Redis | 264 (135–353) | 2,868 (2,369–7,399) |
+| Three replicas | Gratis | 273 (145–345) | 2,703 (2,414–5,978) |
+| Three replicas with Kafka | Gratis | 583 (244–676) | 799 (608–3,150) |
+
+In the signed-device experiment above, all ten risk-enabled runs scored
+all 500 timed payments. These five-run medians and ranges include local H2
+settlement. The experiment does not isolate the cost of the bridge check.
+
+| Risk counters | Ingest p50 ms | Ingest p99 ms |
+|---|---:|---:|
+| Disabled | 6.48 (6.37–6.56) | 11.28 (10.67–16.95) |
+| Memory | 8.22 (7.81–10.04) | 15.22 (13.46–21.32) |
+| Gratis | 9.23 (8.97–10.70) | 17.13 (13.82–29.10) |
+
+The local Gemma demo returned the loop through transactions 210–213
+after the server flagged transaction 210 at 0.9891. This is a single
+scripted example. See [the investigator evaluation](12-investigator.md)
+for the separate controls.
