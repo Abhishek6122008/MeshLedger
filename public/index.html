@@ -1,9 +1,13 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MeshLedger · Engineering playground</title><link rel="stylesheet" href="style.css">
+<title>MeshLedger · Engineering playground</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="tour.css">
 <body class="MeshLedger"><main>
 <nav><strong><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12 12 3 21 12 12 21Z M3 12H21M12 3V21"/></svg> MeshLedger</strong><a href="#lab">Playground</a><a href="#architecture">Architecture</a><a href="#results">Experiments</a><a href="https://github.com/Abhishek6122008/MeshLedger">GitHub ↗</a></nav>
-<header><small>JAVA 17 / PAYMENT SIMULATOR</small><h1>Offline payment lab</h1>Send a payment offline, relay it to a bridge, then replay the same packet to test duplicate protection.</header>
+<header><div><small>JAVA 17 / PAYMENT SIMULATOR</small><h1>Offline payment lab</h1>Send a payment offline, relay it to a bridge, then replay the same packet to test duplicate protection.</div>
+<button id="tour-start" class="primary" aria-haspopup="dialog" hidden>
+  <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 8L16 12L10 16Z" fill="currentColor"/></svg>
+  Take a guided tour
+</button></header>
 <div class="bar"><span id="status" role="status">Ready · First action starts a 10-minute session</span><a href="./">↻ New session</a></div>
 <div class="grid" id="lab"><section><h2>Device mesh <small id="stage">Ready</small></h2>
 <div id="mesh"><svg viewBox="0 0 400 240" preserveAspectRatio="none" aria-hidden="true">
@@ -32,4 +36,34 @@
 <h3>Receiver losses · recorded simulation</h3>
 <table><tr><th>Seed / pieces</th><th>Protocol</th><th>+ Blocklist</th></tr><tr><td>2 / 1</td><td>₹325,010<progress aria-label="Loss in rupees" max="350000" value="325010"></progress></td><td>₹47,166<progress aria-label="Loss in rupees" max="350000" value="47166"></progress></td></tr><tr><td>2 / 6</td><td>₹289,716<progress aria-label="Loss in rupees" max="350000" value="289716"></progress></td><td>₹40,830<progress aria-label="Loss in rupees" max="350000" value="40830"></progress></td></tr><tr><td>3 / 1</td><td>₹323,398<progress aria-label="Loss in rupees" max="350000" value="323398"></progress></td><td>₹47,902<progress aria-label="Loss in rupees" max="350000" value="47902"></progress></td></tr><tr><td>3 / 6</td><td>₹294,479<progress aria-label="Loss in rupees" max="350000" value="294479"></progress></td><td>₹42,756<progress aria-label="Loss in rupees" max="350000" value="42756"></progress></td></tr></table>
 <p>7 days · 5,000 users · 100 isolated groups · held-out seeds. Spend 80% twice in separate groups, once or in six pieces per group. Loss counts accepted payments that exceeded the hold at settlement. Daily 1% Bloom filter of prior failed senders reduced losses 85–86% with zero observed honest declines. First-day fraud remains. Synthetic behavior and false positives limit generalization. Splitting defeated the receiver model.</p><a href="https://github.com/Abhishek6122008/MeshLedger/blob/main/docs/10-headline.md">Methodology &amp; reproduction ↗</a></section></div>
-</main><script src="config.js"></script><script src="demo.js"></script><script src="lab.js"></script></body></html>
+</main><script src="config.js"></script><script src="demo.js"></script><script src="lab.js"></script>
+<dialog id="tour" aria-labelledby="tour-title" aria-describedby="tour-text">
+  <div id="tour-ring" aria-hidden="true"></div>
+  <div class="tour-card">
+    <div class="tour-row">
+      <span id="tour-count"></span>
+      <div id="tour-track" aria-hidden="true"></div>
+      <button id="tour-skip">Skip</button>
+    </div>
+    <h2 id="tour-title" tabindex="-1" autofocus></h2>
+    <div id="tour-text"></div>
+    <details>
+      <summary>Technical details</summary>
+      <div id="tour-detail"></div>
+    </details>
+    <div role="status">
+      <div id="tour-report" hidden>
+        <b>What did this demonstrate?</b>
+        <div id="tour-answer"></div>
+      </div>
+      <div id="tour-status"></div>
+    </div>
+    <button id="tour-action" class="primary"></button>
+    <div class="tour-row tour-footer">
+      <button id="tour-restart">Restart</button>
+      <button id="tour-back">Back</button>
+      <button id="tour-next">Next</button>
+    </div>
+  </div>
+</dialog>
+<script src="guide.js"></script><script src="tour.js"></script></body></html>
