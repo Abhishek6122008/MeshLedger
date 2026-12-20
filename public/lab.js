@@ -3,12 +3,16 @@ const $ = selector => document.querySelector(selector);
 const statusLine = $('#status');
 const input = $('input');
 let token = '-', busy = false;
-const historyLines = [];
 function logEvent(line) {
-    historyLines.unshift(new Date().toLocaleTimeString() + '  ' + line);
-    historyLines.length = Math.min(historyLines.length, 60);
-    $('#log').textContent = historyLines.join('\n');
-    $('#log').scrollTop = 0;
+    const log = $('#log');
+    if (!log.children.length) log.replaceChildren();
+    const event = document.createElement('div');
+    const time = document.createElement('time');
+    time.textContent = new Date().toTimeString().slice(0, 8);
+    event.append(time, line);
+    log.prepend(event);
+    if (log.children.length > 60) log.lastChild.remove();
+    log.scrollTop = 0;
 }
 
 async function send(command) {
@@ -56,6 +60,16 @@ function render(result, command) {
     const data = JSON.parse(result);
     token = data.token;
     const v = data.view;
+    const duplicate = v.event.startsWith('DUPLICATE');
+    const outcome = $('#outcome');
+    outcome.classList.toggle('warning', duplicate);
+    outcome.textContent = duplicate ? 'Replay blocked · no new entries' : ({
+        Offline: 'Encrypted · awaiting gossip',
+        Relayed: 'Bridge ready · awaiting sync',
+        Posted: 'Settled · fingerprint claimed'
+    })[v.stage] || 'No packet sealed';
+    $('#check').classList.toggle('warning', !v.balanced);
+    $('#mesh').classList.toggle('sending', command === 'GOSSIP' && v.stage === 'Relayed');
     $('#stage').textContent = v.stage;
     $('#packet').textContent = v.id ? 'Packet · ' + v.id : 'No payment in flight';
     logEvent(v.event + (v.id && command !== 'ATTACK' ? ' · ' + v.id.slice(0, 8) : ''));
@@ -63,6 +77,11 @@ function render(result, command) {
     $('#balances').children[1].textContent = 'Bob ₹' + v.bob;
     $('#check').textContent = (v.balanced ? 'Balanced' : 'Mismatch') + ' · ₹' + (v.alice + v.bob);
     $('tbody').replaceChildren();
+    if (!v.journal.length) {
+        const empty = $('tbody').insertRow().insertCell();
+        empty.colSpan = 4;
+        empty.textContent = 'Sync a packet to post both entries.';
+    }
     for (const entry of v.journal.slice().reverse()) {
         const row = $('tbody').insertRow();
         row.title = entry.id;
@@ -78,6 +97,7 @@ function render(result, command) {
     $('#mesh').classList.toggle('active', !!v.devices['phone-bridge']);
     document.querySelectorAll('#mesh button').forEach((node, i) => {
         const has = v.devices['phone-' + ['alice','stranger1','stranger2','bridge'][i]];
+        node.removeAttribute('aria-pressed');
         node.classList.toggle('held', !!has);
         node.textContent = ['Alice','Relay 1','Relay 2','Bridge'][i] + (has ? ' • 1' : '');
     });
@@ -90,6 +110,7 @@ document.querySelectorAll('[data-op]').forEach(b => b.onclick = () => send(b.dat
 
 document.querySelectorAll('#mesh button').forEach((node, index) => {
     node.onclick = () => {
+        document.querySelectorAll('#mesh button').forEach(b => b.setAttribute('aria-pressed', b === node));
         const role = [
             'Alice · offline origin · seals a packet with hop limit 5',
             'Relay 1 · offline peer · carries ciphertext without decrypting it',
