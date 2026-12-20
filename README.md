@@ -1,5 +1,7 @@
 # MeshLedger — UPI Without Internet
 
+[Deploy the restricted public demo on the free tiers](HOSTING.md)
+
 Offline UPI payments that travel phone to phone through a Bluetooth-style mesh until some phone gets signal and uploads them. This repo is the **server**, plus a simulator of the phones and the mesh. You're in a basement with no connectivity, you pay a friend ₹500, and the payment hops between strangers' phones until one walks outside: the server decrypts it, settles it **exactly once** however many copies arrive, and keeps the books balanced.
 
 **v2** adds what offline payments need to be trusted with money: an allowance each phone reserves before going offline (a *hold*, signed by the server), spend tags that let phones spot a double-spend between them, three server replicas on one Postgres ledger with exactly-once settlement on Redis or [Gratis](https://github.com/Abhishek6122008/Gratis), and a risk layer: models, a case queue, an AI investigator's tools, and a blocklist phones carry offline.

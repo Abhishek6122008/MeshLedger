@@ -1,0 +1,12 @@
+FROM maven:3.9-eclipse-temurin-17 AS build
+WORKDIR /app
+COPY pom.xml .
+COPY src/main src/main
+RUN mvn -B -ntp package -Dmaven.test.skip=true
+
+FROM eclipse-temurin:17-jre-alpine
+WORKDIR /app
+COPY --from=build /app/target/*.jar app.jar
+USER 10001
+EXPOSE 10000
+ENTRYPOINT ["java","-Xmx192m","-XX:MaxMetaspaceSize=128m","-XX:ReservedCodeCacheSize=48m","-XX:MaxDirectMemorySize=32m","-XX:+UseSerialGC","-XX:ActiveProcessorCount=2","-XX:+ExitOnOutOfMemoryError","-jar","app.jar","--spring.profiles.active=neon,hosted"]

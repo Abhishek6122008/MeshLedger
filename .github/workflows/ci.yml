@@ -19,3 +19,5 @@ jobs:
       # setup-java cache. ./mvnw is still the way to build locally.
       - name: Build and test
         run: mvn -B verify
+      - name: Smoke test the hosted demo under 512 MiB
+        run: bash smoke.sh
