@@ -1,70 +1,479 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MeshLedger · Engineering playground</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="tour.css">
-<body class="MeshLedger"><main>
-<nav><strong><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12 12 3 21 12 12 21Z M3 12H21M12 3V21"/></svg> MeshLedger</strong><a href="#lab">Playground</a><a href="#architecture">Architecture</a><a href="#results">Experiments</a><a href="https://github.com/Abhishek6122008/MeshLedger">GitHub ↗</a></nav>
-<header><div><small>JAVA 17 / PAYMENT SIMULATOR</small><h1>Offline payment lab</h1>Send a payment offline, relay it to a bridge, then replay the same packet to test duplicate protection.</div>
-<button id="tour-start" class="primary" aria-haspopup="dialog" hidden>
-  <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 8L16 12L10 16Z" fill="currentColor"/></svg>
-  Take a guided tour
-</button></header>
-<div class="bar"><span id="status" role="status">Ready · First action starts a 10-minute session</span><a href="./">↻ New session</a></div>
-<div class="grid" id="lab"><section><h2>Device mesh <small id="stage">Ready</small></h2>
-<div id="mesh"><svg viewBox="0 0 400 240" preserveAspectRatio="none" aria-hidden="true">
-<path d="M72 120 200 44 328 120 200 196Z M72 120H328 M200 44V196"/>
-<g><path pathLength="100" d="M72 120 200 44"/><path pathLength="100" d="M72 120 200 196"/><path pathLength="100" d="M72 120H328"/></g></svg>
-<button>Alice</button><button>Relay 1</button><button>Relay 2</button><button>Bridge</button></div>
-<output id="outcome">No packet sealed</output><p id="packet">Choose a device to inspect its queue.</p>
-<p id="wake-note">Your first payment may take a minute or two while Render wakes up the demo server.</p>
-<form><label>₹ <input aria-label="Amount" type="number" min="1" max="250" required value="80"></label><button aria-describedby="wake-note" class="primary">1 · Pay offline</button></form>
-<div id="actions"><button data-op="GOSSIP" disabled>2 · Gossip</button><button data-op="SYNC" disabled>3 · Sync</button><button data-op="REPLAY" disabled>4 · Replay</button></div>
-<p>₹1–250 per payment · 20 per session · one packet in flight. Offline refers to simulated phones. The browser needs internet.</p></section>
-<section><h2>Double-entry ledger <small id="check">Balanced · ₹1,000</small></h2>
-<div class="flow" id="balances"><span>Alice ₹1,000</span><span>Bob ₹0</span></div>
-<div class="journal"><table><thead><tr><th>Packet</th><th>Account</th><th>Debit</th><th>Credit</th></tr></thead><tbody><tr><td colspan="4">Sync a packet to post both entries.</td></tr></tbody></table></div>
-<h3>Event timeline</h3><div id="log" role="log" aria-live="polite">Waiting for a payment</div>
-<button data-op="ATTACK">Test a double spend</button>
-<p>Separate experiment · Two recipients each see ₹80 from the same ₹100 hold. Exchange the signed tags to detect overlapping spends. Disconnected recipients cannot see the conflict.</p></section></div>
-<h3 class="divider">System architecture &amp; recorded results</h3><div class="grid"><div><section id="architecture"><h2>Settlement path</h2><div class="flow"><span>Offline devices</span>→<span>Gossip + bridge</span>→<span>Claim store</span>→<span>PostgreSQL</span></div>
-<p>Full system · Bridges upload sealed packets. Redis or Gratis coordinates replicas by ciphertext fingerprint. PostgreSQL enforces sender + nonce uniqueness and commits the transaction with paired journal entries.</p>
-<p>Hosted path · Java encrypts and decrypts packets, runs all-to-all gossip, claims fingerprints in memory and verifies signed spend tags. A temporary journal models posting and reconciles both balances. No bank, BLE, durable settlement or shared database writes. The fixed preview below separately reads Neon’s account count.</p><a href="https://github.com/Abhishek6122008/MeshLedger/blob/main/docs/04-money-safety.md">Technical guide ↗</a> · <a href="https://github.com/Abhishek6122008/MeshLedger/tree/main/src/test/java">Tests ↗</a></section>
-<section><h2>Fixed smoke test</h2><button id="preview">Preview encrypted packet</button><pre id="previewResult">Independent of your session</pre></section></div>
-<section id="results"><h2>Replica storm <small>Recorded · integration</small></h2>
-<p>500 payments × 3 copies → 1,500 deliveries. Storm assigns sealed copies to distinct random bridges (default 200 concurrent bridges). nginx sent 500 requests to each of three Java replicas sharing a key and fresh PostgreSQL ledger.</p>
-<table><tr><th>Claims</th><th>Settled</th><th>Rejected</th><th>Duplicates</th></tr><tr><td>Redis 8.2.2</td><td>451</td><td>49</td><td>1,000</td></tr><tr><td>Gratis</td><td>457</td><td>43</td><td>1,000</td></tr></table>
-<p>Both gained 500 transaction rows and passed /api/books. Arrival order changes outcomes. Aggregate checks cover these runs only.</p>
-<a href="https://github.com/Abhishek6122008/MeshLedger/blob/main/docs/07-roadmap.md">Replica report</a> · <a href="https://github.com/Abhishek6122008/MeshLedger/blob/main/src/main/java/com/meshledger/tools/Storm.java">Storm driver</a>
-<h3>Receiver losses · recorded simulation</h3>
-<table><tr><th>Seed / pieces</th><th>Protocol</th><th>+ Blocklist</th></tr><tr><td>2 / 1</td><td>₹325,010<progress aria-label="Loss in rupees" max="350000" value="325010"></progress></td><td>₹47,166<progress aria-label="Loss in rupees" max="350000" value="47166"></progress></td></tr><tr><td>2 / 6</td><td>₹289,716<progress aria-label="Loss in rupees" max="350000" value="289716"></progress></td><td>₹40,830<progress aria-label="Loss in rupees" max="350000" value="40830"></progress></td></tr><tr><td>3 / 1</td><td>₹323,398<progress aria-label="Loss in rupees" max="350000" value="323398"></progress></td><td>₹47,902<progress aria-label="Loss in rupees" max="350000" value="47902"></progress></td></tr><tr><td>3 / 6</td><td>₹294,479<progress aria-label="Loss in rupees" max="350000" value="294479"></progress></td><td>₹42,756<progress aria-label="Loss in rupees" max="350000" value="42756"></progress></td></tr></table>
-<p>7 days · 5,000 users · 100 isolated groups · held-out seeds. Spend 80% twice in separate groups, once or in six pieces per group. Loss counts accepted payments that exceeded the hold at settlement. Daily 1% Bloom filter of prior failed senders reduced losses 85–86% with zero observed honest declines. First-day fraud remains. Synthetic behavior and false positives limit generalization. Splitting defeated the receiver model.</p><a href="https://github.com/Abhishek6122008/MeshLedger/blob/main/docs/10-headline.md">Methodology &amp; reproduction ↗</a></section></div>
-</main><script src="config.js"></script><script src="demo.js"></script><script src="lab.js"></script>
-<dialog id="tour" aria-labelledby="tour-title" aria-describedby="tour-text">
-  <div id="tour-ring" aria-hidden="true"></div>
-  <div class="tour-card">
-    <div class="tour-row">
-      <span id="tour-count"></span>
-      <div id="tour-track" aria-hidden="true"></div>
-      <button id="tour-skip">Skip</button>
-    </div>
-    <h2 id="tour-title" tabindex="-1" autofocus></h2>
-    <div id="tour-text"></div>
-    <details>
-      <summary>Technical details</summary>
-      <div id="tour-detail"></div>
-    </details>
-    <div role="status">
-      <div id="tour-report" hidden>
-        <b>What did this demonstrate?</b>
-        <div id="tour-answer"></div>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MeshLedger — Offline payment lab</title>
+    <meta name="description" content="Explore an offline payment from device to settled ledger." />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="tour.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="#"
+          ><span class="mark"><i></i><i></i><i></i><i></i></span>MeshLedger</a
+        >
+        <nav class="nav">
+          <a class="active" href="#lab">Playground</a><a href="#architecture">Architecture</a
+          ><a href="#experiments">Experiments</a
+          ><a
+            class="secondary"
+            href="https://github.com/Abhishek6122008/MeshLedger"
+            target="_blank"
+            rel="noopener"
+            >GitHub</a
+          >
+        </nav>
       </div>
-      <div id="tour-status"></div>
-    </div>
-    <button id="tour-action" class="primary"></button>
-    <div class="tour-row tour-footer">
-      <button id="tour-restart">Restart</button>
-      <button id="tour-back">Back</button>
-      <button id="tour-next">Next</button>
-    </div>
-  </div>
-</dialog>
-<script src="guide.js"></script><script src="tour.js"></script></body></html>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <div>
+          <div class="eyebrow">Java 17 · Offline payment simulator</div>
+          <h1>When the internet goes away.</h1>
+          <p>
+            Follow a payment from an offline device through a peer-to-peer mesh, into a verified
+            double-entry ledger.
+          </p>
+        </div>
+        <div class="actions">
+          <button class="primary" id="tour-start" aria-haspopup="dialog" hidden>
+            Take a guided tour</button
+          ><a class="secondary" href="#lab">Open live demo</a>
+        </div>
+      </section>
+      <div class="notice lab-status">
+        <div>
+          <span class="dot"></span
+          ><span id="status" role="status">Ready · Simulated funds and devices · 10-minute session</span>
+        </div>
+        <a class="quiet" href="./" id="reset">Reset session</a>
+      </div>
+      <div class="flow" id="flow">
+        <div class="flowstep active">
+          <span class="num">1</span>
+          <div><strong>Seal payment</strong><small>Alice is offline</small></div>
+        </div>
+        <div class="flowstep">
+          <span class="num">2</span>
+          <div><strong>Gossip packet</strong><small>Relay across devices</small></div>
+        </div>
+        <div class="flowstep">
+          <span class="num">3</span>
+          <div><strong>Sync to ledger</strong><small>Bridge reconnects</small></div>
+        </div>
+        <div class="flowstep">
+          <span class="num">4</span>
+          <div><strong>Replay packet</strong><small>Verify idempotency</small></div>
+        </div>
+      </div>
+      <div class="grid" id="lab">
+        <article class="card" id="mesh-card">
+          <div class="head">
+            <h2>Device mesh</h2>
+            <span class="badge" id="stage" role="status">Awaiting payment</span>
+          </div>
+          <div class="network">
+            <span class="netlabel">SIMULATED NETWORK</span>
+            <div class="netnodes" id="mesh">
+              <button class="device selected" data-device="0">
+                <div class="deviceicon">
+                  <span class="phone"></span><span class="packet" hidden>1</span>
+                </div>
+                <strong>Alice</strong><small>OFFLINE</small></button
+              ><button class="device" data-device="1">
+                <div class="deviceicon">
+                  <span class="phone"></span><span class="packet" hidden>1</span>
+                </div>
+                <strong>Relay 1</strong><small>OFFLINE</small></button
+              ><button class="device" data-device="2">
+                <div class="deviceicon">
+                  <span class="phone"></span><span class="packet" hidden>1</span>
+                </div>
+                <strong>Relay 2</strong><small>OFFLINE</small></button
+              ><button class="device online" data-device="3">
+                <div class="deviceicon">
+                  <span class="server"></span><span class="packet" hidden>1</span>
+                </div>
+                <strong>Bridge</strong><small>ONLINE</small>
+              </button>
+            </div>
+            <div class="packet-label">
+              <span id="packet">No packet sealed</span><span id="copies">0 copies in mesh</span>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="inspect" aria-live="polite">
+              <div>
+                <strong id="insname">Alice · Queue</strong><small>Click any device to inspect</small>
+              </div>
+              <code id="insqueue">Empty</code>
+            </div>
+            <form class="controls" id="actions">
+              <label class="amount"
+                >₹
+                <input
+                  type="number"
+                  aria-label="Amount"
+                  id="amount"
+                  required
+                  min="1"
+                  max="250"
+                  value="80" /></label
+              ><button class="primary" id="pay" aria-describedby="wake-note">Pay offline</button
+              ><button class="secondary" id="gossip" type="button" data-op="GOSSIP" disabled>
+                Gossip</button
+              ><button class="secondary" id="sync" type="button" data-op="SYNC" disabled>Sync</button
+              ><button class="secondary" id="replay" type="button" data-op="REPLAY" disabled>
+                Replay
+              </button>
+            </form>
+            <p class="note" id="wake-note">
+              Your first payment may take a minute or two while Render wakes up the demo server.
+            </p>
+            <p class="note">
+              ₹1–250 · 20 per session · One packet in flight · Browser requires internet · Simulated
+              devices, no real money or bank connection.
+            </p>
+          </div>
+        </article>
+        <article class="card" id="ledger">
+          <div class="head">
+            <h2>Double-entry ledger</h2>
+            <span class="badge good" id="check">Balanced · ₹1,000</span>
+          </div>
+          <div class="balance" id="balances">
+            <div class="bal"><small>Alice · Sender</small><strong id="alice">₹1,000</strong></div>
+            <div class="bal"><small>Bob · Recipient</small><strong id="bob">₹0</strong></div>
+          </div>
+          <div class="tablewrap journal">
+            <table>
+              <thead>
+                <tr>
+                  <th>Packet</th>
+                  <th>Account</th>
+                  <th>Debit</th>
+                  <th>Credit</th>
+                </tr>
+              </thead>
+              <tbody id="entries">
+                <tr>
+                  <td colspan="4" class="emptyrow">Sync a packet to post both entries.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="timeline">
+            <h3>Event timeline</h3>
+            <div id="log" role="log" class="eventlist">
+              <div class="small">Awaiting a payment. Events will appear here as the packet moves.</div>
+            </div>
+          </div>
+        </article>
+      </div>
+      <section class="experiment" id="double">
+        <div>
+          <h3>Can the same funds be spent twice?</h3>
+          <p>
+            Two recipients each see ₹80 from the same ₹100 hold. They can detect the conflict only after
+            exchanging signed records.
+          </p>
+        </div>
+        <button class="secondary" id="attack" type="button" data-op="ATTACK">Test a double spend</button>
+      </section>
+      <section class="section" id="architecture">
+        <div class="sectiontitle">
+          <h2>How settlement works</h2>
+          <span>Full system architecture vs. hosted simulation</span>
+        </div>
+        <div class="pathgrid">
+          <article class="card">
+            <div class="head">
+              <h3>Settlement path</h3>
+              <span class="badge">Full system</span>
+            </div>
+            <div class="panel">
+              <div class="path">
+                <div class="node">Offline devices</div>
+                <em>›</em>
+                <div class="node">Gossip + bridge</div>
+                <em>›</em>
+                <div class="node">Claim store</div>
+                <em>›</em>
+                <div class="node">PostgreSQL</div>
+              </div>
+              <p>
+                Bridges upload sealed packets. Redis or Gratis coordinates claims by ciphertext
+                fingerprint. PostgreSQL enforces sender and nonce uniqueness, then commits paired journal
+                entries.
+              </p>
+              <a
+                class="link"
+                href="https://github.com/Abhishek6122008/MeshLedger/blob/main/docs/04-money-safety.md"
+                target="_blank"
+                rel="noopener"
+                >Money safety guide</a
+              >
+            </div>
+          </article>
+          <article class="card">
+            <div class="head">
+              <h3>What this lab proves</h3>
+              <span class="badge">Hosted Java</span>
+            </div>
+            <div class="panel">
+              <p>
+                Hosted path · Java encrypts and decrypts packets, runs all-to-all gossip, claims
+                fingerprints in memory and verifies signed spend tags. A temporary journal models posting
+                and reconciles both balances. No bank, BLE, durable settlement or shared database writes.
+                The fixed preview below separately reads Neon’s account count.
+              </p>
+              <button class="secondary" id="preview">Preview encrypted packet</button>
+              <pre role="status" id="previewResult">Independent of your session</pre>
+            </div>
+          </article>
+        </div>
+      </section>
+      <section class="section" id="experiments">
+        <div class="sectiontitle">
+          <h2>Recorded experiments</h2>
+          <span>Recorded runs · workload-specific results</span>
+        </div>
+        <div class="results" id="results">
+          <article class="card">
+            <div class="head">
+              <h3>Replica storm</h3>
+              <span class="badge">Integration test</span>
+            </div>
+            <div class="panel">
+              <div class="statgrid">
+                <div class="stat"><small>Deliveries</small><strong>1,500</strong></div>
+                <div class="stat"><small>Payment IDs</small><strong>500</strong></div>
+              </div>
+            </div>
+            <div class="tablewrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Claims</th>
+                    <th>Settled</th>
+                    <th>Rejected</th>
+                    <th>Duplicates</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Redis 8.2.2</td>
+                    <td>451</td>
+                    <td>49</td>
+                    <td>1,000</td>
+                  </tr>
+                  <tr>
+                    <td>Gratis</td>
+                    <td>457</td>
+                    <td>43</td>
+                    <td>1,000</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p class="note">
+                500 payments × 3 copies → 1,500 deliveries. Storm assigns sealed copies to distinct
+                random bridges (default 200 concurrent bridges). nginx sent 500 requests to each of three
+                Java replicas sharing a key and fresh PostgreSQL ledger. Both gained 500 transaction rows
+                and passed /api/books. Arrival order changes outcomes. Aggregate checks cover these runs
+                only.
+              </p>
+              <a
+                class="link"
+                href="https://github.com/Abhishek6122008/MeshLedger/blob/main/docs/07-roadmap.md"
+                target="_blank"
+                rel="noopener"
+                >Replica report</a
+              >
+              ·
+              <a
+                href="https://github.com/Abhishek6122008/MeshLedger/blob/main/src/main/java/com/meshledger/tools/Storm.java"
+                >Storm driver</a
+              >
+            </div>
+          </article>
+          <article class="card">
+            <div class="head">
+              <h3>Receiver loss simulation</h3>
+              <span class="badge">Recorded</span>
+            </div>
+            <div class="panel">
+              <div class="statgrid">
+                <div class="stat">
+                  <small>Loss reduction</small><strong data-style="reduction">85–86%</strong>
+                </div>
+                <div class="stat"><small>Simulated users</small><strong>5,000</strong></div>
+              </div>
+              <p class="small">Example: seed 2 / 1 piece</p>
+              <div class="lossbar">
+                <span>Protocol</span>
+                <div class="bar"><span data-style="baseline"></span></div>
+                <span>₹325,010</span>
+              </div>
+              <div class="lossbar">
+                <span>+ Blocklist</span>
+                <div class="bar safe"><span data-style="loss"></span></div>
+                <span>₹47,166</span>
+              </div>
+              <p class="note">
+                7 days · 5,000 users · 100 isolated groups · held-out seeds. Spend 80% twice in separate
+                groups, once or in six pieces per group. Loss counts accepted payments that exceeded the
+                hold at settlement. Daily 1% Bloom filter of prior failed senders reduced losses 85–86%
+                with zero observed honest declines. First-day fraud remains. Synthetic behavior and false
+                positives limit generalization. Splitting defeated the receiver model.
+              </p>
+              <details>
+                <summary>All loss measurements</summary>
+                <div class="tablewrap">
+                  <table>
+                    <tr>
+                      <th>Seed / pieces</th>
+                      <th>Protocol</th>
+                      <th>+ Blocklist</th>
+                    </tr>
+                    <tr>
+                      <td>2 / 1</td>
+                      <td>
+                        ₹325,010<progress
+                          aria-label="Loss in rupees"
+                          max="350000"
+                          value="325010"
+                        ></progress>
+                      </td>
+                      <td>
+                        ₹47,166<progress
+                          aria-label="Loss in rupees"
+                          max="350000"
+                          value="47166"
+                        ></progress>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>2 / 6</td>
+                      <td>
+                        ₹289,716<progress
+                          aria-label="Loss in rupees"
+                          max="350000"
+                          value="289716"
+                        ></progress>
+                      </td>
+                      <td>
+                        ₹40,830<progress
+                          aria-label="Loss in rupees"
+                          max="350000"
+                          value="40830"
+                        ></progress>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>3 / 1</td>
+                      <td>
+                        ₹323,398<progress
+                          aria-label="Loss in rupees"
+                          max="350000"
+                          value="323398"
+                        ></progress>
+                      </td>
+                      <td>
+                        ₹47,902<progress
+                          aria-label="Loss in rupees"
+                          max="350000"
+                          value="47902"
+                        ></progress>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>3 / 6</td>
+                      <td>
+                        ₹294,479<progress
+                          aria-label="Loss in rupees"
+                          max="350000"
+                          value="294479"
+                        ></progress>
+                      </td>
+                      <td>
+                        ₹42,756<progress
+                          aria-label="Loss in rupees"
+                          max="350000"
+                          value="42756"
+                        ></progress>
+                      </td>
+                    </tr>
+                  </table>
+                </div>
+              </details>
+              <a
+                class="link"
+                href="https://github.com/Abhishek6122008/MeshLedger/blob/main/docs/10-headline.md"
+                target="_blank"
+                rel="noopener"
+                >Methodology and reproduction</a
+              >
+            </div>
+          </article>
+        </div>
+      </section>
+      <footer class="footer">
+        <span>MeshLedger · Offline payment lab</span
+        ><span
+          ><a
+            href="https://github.com/Abhishek6122008/MeshLedger/tree/main/src/test/java"
+            target="_blank"
+            rel="noopener"
+            >Tests</a
+          >
+          &nbsp;·&nbsp;
+          <a href="https://gratis-demo.abhishek-6122008.workers.dev/" target="_blank" rel="noopener"
+            >Gratis project</a
+          ></span
+        >
+      </footer>
+    </main>
+    <dialog id="conflict" aria-labelledby="conflict-title">
+      <h2 id="conflict-title">Signed spend check</h2>
+      <p></p>
+      <button class="primary">Close</button>
+    </dialog>
+    <script src="config.js"></script>
+    <script src="demo.js"></script>
+    <script src="lab.js"></script>
+    <script src="view.js"></script>
+    <dialog id="tour" aria-labelledby="tour-title" aria-describedby="tour-text">
+      <div id="tour-ring" aria-hidden="true"></div>
+      <div class="tour-card">
+        <div class="tour-row">
+          <span id="tour-count"></span>
+          <div id="tour-track" aria-hidden="true"></div>
+          <button id="tour-skip">Skip</button>
+        </div>
+        <h2 id="tour-title" tabindex="-1" autofocus></h2>
+        <div id="tour-text"></div>
+        <details>
+          <summary>Technical details</summary>
+          <div id="tour-detail"></div>
+        </details>
+        <div role="status">
+          <div id="tour-report" hidden>
+            <b>What did this demonstrate?</b>
+            <div id="tour-answer"></div>
+          </div>
+          <div id="tour-status"></div>
+        </div>
+        <button id="tour-action" class="primary"></button>
+        <div class="tour-row tour-footer">
+          <button id="tour-restart">Restart</button>
+          <button id="tour-back">Back</button>
+          <button id="tour-next">Next</button>
+        </div>
+      </div>
+    </dialog>
+    <script src="guide.js"></script>
+    <script src="tour.js"></script>
+  </body>
+</html>

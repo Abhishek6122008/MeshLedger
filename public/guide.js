@@ -15,7 +15,7 @@
     function verify(ok) {
         if (!ok) throw Error('The result differs from the example. Restart to try with fresh data.');
     }
-    const initial = ["#stage","#outcome","#check","#packet","#log","#balances","tbody"].map(selector => {
+    const initial = ["#stage","#check","#packet","#log","#balances","#entries"].map(selector => {
         const node = $(selector), snapshot = node.cloneNode(true);
         return () => node.replaceChildren(...snapshot.cloneNode(true).childNodes);
     });
@@ -24,20 +24,19 @@
         token = '-';
         packet = null;
         initial.forEach(restore => restore());
+        statusLine.removeAttribute('data-error');
         statusLine.textContent = 'Tour · Fresh session';
         input.value = '80';
         $('form button').disabled = false;
-        $('#mesh').classList.remove('active', 'sending');
-        $('#outcome').classList.remove('warning');
-        document.querySelectorAll('#actions button').forEach(button => {
+        document.querySelectorAll('#actions [data-op]').forEach(button => {
             button.disabled = true;
             button.classList.remove('primary');
+            button.classList.add('secondary');
         });
-        document.querySelectorAll('#mesh button').forEach(button => {
-            button.classList.remove('held');
-            button.removeAttribute('aria-pressed');
-            button.textContent = button.textContent.split(' •')[0];
-        });
+        $('#stage').classList.remove('good');
+        $('#check').classList.add('good');
+        showNetwork({}, 'Ready', false);
+        $('.device').click();
     }
     function perform(command, check, summary) {
         return async (signal, status) => {
@@ -75,12 +74,12 @@
          detail:'This session posts to memory. The full system uses a database.',
          action:'Sync and settle', run:perform('SYNC', v => posted(v) && v.event.startsWith('FIRST'),
             'Alice’s ₹80 debit leaves ₹920. Bob’s ₹80 credit brings him to ₹80. Together they still have ₹1,000.')},
-        {title:'What if another copy arrives?', target:'[data-op="REPLAY"]', resultTarget:'#outcome',
+        {title:'What if another copy arrives?', target:'[data-op="REPLAY"]', resultTarget:'#stage',
          text:'Upload the exact same envelope again. Watch whether Alice pays twice.',
          detail:'The service claims a fingerprint of the encrypted bytes. It recognizes the same bytes while that claim is retained.',
          action:'Resubmit payment', run:perform('REPLAY', v => posted(v) && v.event.startsWith('DUPLICATE'),
             'The service recognized the copy. Alice still has ₹920 and there are still just two entries.')},
-        {title:'Two promises, only ₹100', target:'#log',
+        {title:'Two promises, only ₹100', target:'#attack', resultTarget:'#log',
          text:'In a separate test, a device promises ₹80 each to Bob and Carol from the same ₹100. Compare their signed receipts.',
          detail:'Two different payments reuse the same device key and sequence number. Each group sees only one until they exchange signed records.',
          action:'Create and compare receipts', run:perform('ATTACK', v => posted(v) && v.event.includes('isolated conflicts: 0 · after exchange: 1'),
