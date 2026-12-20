@@ -1,16 +1,33 @@
 <!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MeshLedger · Live demo</title>
-<link rel="stylesheet" href="style.css">
-<main>
-<small>LIVE DEMO / JAVA</small>
-<h1>MeshLedger</h1>
-<p>Prepare a simulated ₹500 payment from Alice to Bob. Preview the encrypted packet without sending it. No real money or account changes.</p>
-<button>Create sample packet</button>
-<pre role="status" aria-live="polite">Ready when you are.</pre>
-</main>
-<script src="config.js"></script>
-<script src="demo.js"></script>
-</html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshLedger · Engineering playground</title><link rel="stylesheet" href="style.css">
+<body class="MeshLedger"><main>
+<nav><strong>▦ &nbsp; MeshLedger</strong><a href="#lab">Playground</a><a href="#architecture">Architecture</a><a href="#results">Experiments</a><a href="https://github.com/Abhishek6122008/MeshLedger">GitHub ↗</a></nav>
+<header><small>JAVA 17 / PAYMENT SIMULATOR</small><h1>MeshLedger</h1>Send a payment offline, relay it to a bridge, then replay the same packet to test duplicate protection.</header>
+<div class="bar"><span id="status" role="status">Ready · 10 minute session starts on first action</span><a href="./">New session</a></div>
+<div class="grid" id="lab"><section><h2>Device mesh <small id="stage">Ready</small></h2>
+<div id="mesh"><svg viewBox="0 0 300 140" preserveAspectRatio="none" aria-hidden="true"><path d="M55 30H245V110H55V30L245 110M55 110L245 30"/></svg>
+<button>Alice</button><button>Relay 1</button><button>Relay 2</button><button>Bridge</button></div>
+<p id="packet">All phones can gossip locally. Only the bridge has internet.</p>
+<form><label>₹ <input aria-label="Amount" type="number" min="1" max="250" required value="80"></label><button class="primary">1 · Pay offline</button></form>
+<div id="actions"><button data-op="GOSSIP" disabled>2 · Gossip</button><button data-op="SYNC" disabled>3 · Sync</button><button data-op="REPLAY" disabled>4 · Replay</button></div>
+<p>Select a device to inspect its queue. ₹1–250 per payment · 20 per session · one packet in flight. Offline refers to simulated phones. The browser needs internet.</p></section>
+<section><h2>Session ledger <small id="check">Balanced · ₹1,000</small></h2>
+<div class="flow" id="balances"><span>Alice ₹1,000</span><span>Bob ₹0</span></div>
+<div class="journal"><table><thead><tr><th>Packet</th><th>Account</th><th>Debit</th><th>Credit</th></tr></thead><tbody></tbody></table></div>
+<h3>Event history</h3><pre id="log" role="log" aria-live="polite">Waiting for a payment</pre>
+<button data-op="ATTACK">Test a double spend</button>
+<p>Separate experiment · Two recipients each see ₹80 from the same ₹100 hold. Exchange the signed tags to detect overlapping spends. Disconnected recipients cannot see the conflict.</p></section></div>
+<div class="grid"><div><section id="architecture"><h2>Architecture</h2><div class="flow"><span>Offline devices</span>→<span>Gossip + bridge</span>→<span>Claim store</span>→<span>PostgreSQL</span></div>
+<p>Full system · Bridges upload sealed packets. Redis or Gratis coordinates replicas by ciphertext fingerprint. PostgreSQL enforces sender + nonce uniqueness and commits the transaction with paired journal entries.</p>
+<p>Hosted path · Java encrypts and decrypts packets, runs all-to-all gossip, claims fingerprints in memory and verifies signed spend tags. A temporary journal models posting and reconciles both balances. No bank, BLE, durable settlement or shared database writes. The fixed preview below separately reads Neon’s account count.</p><a href="https://github.com/Abhishek6122008/MeshLedger/blob/main/docs/04-money-safety.md">Technical guide ↗</a> · <a href="https://github.com/Abhishek6122008/MeshLedger/tree/main/src/test/java">Tests ↗</a></section>
+<section><h2>Fixed smoke test</h2><button id="preview">Preview encrypted packet</button><pre id="previewResult">Independent of your session</pre></section></div>
+<section id="results"><h2>Replica storm <small>Recorded · integration</small></h2>
+<p>500 payments × 3 copies → 1,500 deliveries. Storm assigns sealed copies to distinct random bridges (default 200 concurrent bridges). nginx sent 500 requests to each of three Java replicas sharing a key and fresh PostgreSQL ledger.</p>
+<table><tr><th>Claims</th><th>Settled</th><th>Rejected</th><th>Duplicates</th></tr><tr><td>Redis 8.2.2</td><td>451</td><td>49</td><td>1,000</td></tr><tr><td>Gratis</td><td>457</td><td>43</td><td>1,000</td></tr></table>
+<p>Both gained 500 transaction rows and passed /api/books. Arrival order changes outcomes. Aggregate checks cover these runs only.</p>
+<a href="https://github.com/Abhishek6122008/MeshLedger/blob/main/docs/07-roadmap.md">Replica report</a> · <a href="https://github.com/Abhishek6122008/MeshLedger/blob/main/src/main/java/com/meshledger/tools/Storm.java">Storm driver</a>
+<h3>Receiver losses · recorded simulation</h3>
+<table><tr><th>Seed / pieces</th><th>Protocol</th><th>+ Blocklist</th></tr><tr><td>2 / 1</td><td>₹325,010</td><td>₹47,166</td></tr><tr><td>2 / 6</td><td>₹289,716</td><td>₹40,830</td></tr><tr><td>3 / 1</td><td>₹323,398</td><td>₹47,902</td></tr><tr><td>3 / 6</td><td>₹294,479</td><td>₹42,756</td></tr></table>
+<p>7 days · 5,000 users · 100 isolated groups · held-out seeds. Spend 80% twice in separate groups, once or in six pieces per group. Loss counts accepted payments that exceeded the hold at settlement. Daily 1% Bloom filter of prior failed senders reduced losses 85–86% with zero observed honest declines. First-day fraud remains. Synthetic behavior and false positives limit generalization. Splitting defeated the receiver model.</p><a href="https://github.com/Abhishek6122008/MeshLedger/blob/main/docs/10-headline.md">Methodology &amp; reproduction ↗</a></section></div>
+</main><script src="config.js"></script><script src="demo.js"></script><script src="lab.js"></script></body></html>

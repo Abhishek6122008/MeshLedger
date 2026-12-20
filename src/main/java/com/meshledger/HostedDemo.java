@@ -24,8 +24,11 @@ public class HostedDemo extends HttpFilter {
     private final ObjectMapper json;
     private final String origin;
     private long next;
+    private final Sessions<Playground> sessions = new Sessions<>();
+    private final com.meshledger.crypto.HybridCryptoService crypto;
 
-    public HostedDemo(DemoService demo, JdbcTemplate db, ObjectMapper json, @Value("${PAGES_ORIGIN}") String origin) {
+    public HostedDemo(com.meshledger.crypto.HybridCryptoService crypto, DemoService demo, JdbcTemplate db, ObjectMapper json, @Value("${PAGES_ORIGIN}") String origin) {
+        this.crypto = crypto;
         this.demo = demo;
         this.db = db;
         this.json = json;
@@ -43,7 +46,9 @@ public class HostedDemo extends HttpFilter {
     protected void doFilter(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws IOException {
         res.setHeader("Cache-Control", "no-store");
         res.setContentType("application/json");
-        if (!"GET".equals(req.getMethod()) || req.getQueryString() != null) {
+        res.setCharacterEncoding("UTF-8");
+        boolean play = "/play".equals(req.getRequestURI()) && "POST".equals(req.getMethod());
+        if ((!play && !"GET".equals(req.getMethod())) || req.getQueryString() != null) {
             res.setStatus(405);
             return;
         }
@@ -52,7 +57,7 @@ public class HostedDemo extends HttpFilter {
             res.getWriter().write("{\"ok\":true}");
             return;
         }
-        if (!"/demo".equals(req.getRequestURI()) || !origin.equals(req.getHeader("Origin"))) {
+        if ((!play && !"/demo".equals(req.getRequestURI())) || !origin.equals(req.getHeader("Origin"))) {
             res.setStatus(403);
             return;
         }
@@ -62,6 +67,21 @@ public class HostedDemo extends HttpFilter {
             return;
         }
         try {
+            if (play) {
+                byte[] bytes = req.getInputStream().readNBytes(161);
+                String[] parts = new String(bytes, java.nio.charset.StandardCharsets.US_ASCII).split(" ", 2);
+                if (bytes.length > 160 || parts.length != 2 || !Playground.valid(parts[1])) {
+                    res.setStatus(400);
+                    return;
+                }
+                synchronized (sessions) {
+                    var entry = sessions.open(parts[0], () -> new Playground(demo, crypto));
+                    if (entry == null) res.setStatus(410);
+                    else res.getWriter().write(json.writeValueAsString(Map.of("token", entry.token(),
+                            "view", entry.state().run(parts[1]))));
+                }
+                return;
+            }
             Integer count = db.queryForObject("select count(*) from accounts", Integer.class);
             var packet = demo.createPacket("alice@demo", "bob@demo", BigDecimal.valueOf(500), "1234", 5);
             res.getWriter().write(json.writeValueAsString(Map.of("result",

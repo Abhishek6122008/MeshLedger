@@ -11,7 +11,8 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$work/public"
 cp pages*.mjs "$work/"
-cp public/demo.js "$work/public/"
+node --check public/lab.js
+cp public/demo.js public/lab.js "$work/public/"
 (cd "$work" && API_ORIGIN=https://demo.onrender.com node pages.mjs && node pages-test.mjs)
 image=mesh-hosted
 docker build -f Dockerfile.render -t "$image" .
@@ -57,3 +58,4 @@ for route in api/books api/accounts api/mesh/reset mcp h2-console; do
 done
 docker logs "$name" 2>&1 | grep -F '2 profiles are active: "neon", "hosted"' >/dev/null
 docker stats --no-stream --format '{{.MemUsage}}' "$name"
+python3 play-test.py "$base" "$origin"
