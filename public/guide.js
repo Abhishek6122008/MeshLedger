@@ -57,7 +57,7 @@
          text:'Usually a bank must check the balance and approve a payment online. Here, Alice can send instructions now and settle later. Next starts a fresh session.',
          detail:'This website needs internet to simulate offline phones. The demo uses a fresh, temporary ledger. No real money moves.'},
         {title:'Seal ₹80 for Bob', target:'form', resultTarget:'#mesh',
-         text:'Think of a locked envelope. Alice can hand it to anyone, but only the payment service can open it.',
+         text:'Only the payment service can open Alice’s sealed envelope. Your first payment may take a minute or two while Render wakes up the demo server.',
          detail:'The server creates an encrypted packet on behalf of the simulated phone.',
          action:'Create ₹80 payment', run:perform('PAY 80', v => v.stage === 'Offline' && v.devices['phone-alice'] && v.alice === 1000 && !v.journal.length,
             'Alice has a sealed payment. Her ₹1,000 is still untouched.')},

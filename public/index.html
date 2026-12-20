@@ -15,7 +15,8 @@
 <g><path pathLength="100" d="M72 120 200 44"/><path pathLength="100" d="M72 120 200 196"/><path pathLength="100" d="M72 120H328"/></g></svg>
 <button>Alice</button><button>Relay 1</button><button>Relay 2</button><button>Bridge</button></div>
 <output id="outcome">No packet sealed</output><p id="packet">Choose a device to inspect its queue.</p>
-<form><label>₹ <input aria-label="Amount" type="number" min="1" max="250" required value="80"></label><button class="primary">1 · Pay offline</button></form>
+<p id="wake-note">Your first payment may take a minute or two while Render wakes up the demo server.</p>
+<form><label>₹ <input aria-label="Amount" type="number" min="1" max="250" required value="80"></label><button aria-describedby="wake-note" class="primary">1 · Pay offline</button></form>
 <div id="actions"><button data-op="GOSSIP" disabled>2 · Gossip</button><button data-op="SYNC" disabled>3 · Sync</button><button data-op="REPLAY" disabled>4 · Replay</button></div>
 <p>₹1–250 per payment · 20 per session · one packet in flight. Offline refers to simulated phones. The browser needs internet.</p></section>
 <section><h2>Double-entry ledger <small id="check">Balanced · ₹1,000</small></h2>
